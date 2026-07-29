@@ -582,6 +582,38 @@ def managerat_target(path: Path | None, work_log_root: Path | None = None) -> st
     return metadata.managerat if metadata is not None else ""
 
 
+def malformed_managerat_target(text: str, error: str) -> str:
+    """Recover only one literal, non-self manager target from malformed metadata."""
+
+    if re.search(r"\b(?:managerat|runat)\b", error):
+        return ""
+    try:
+        parts = frontmatter_parts(text)
+    except TaskFrontmatterError:
+        return ""
+    if parts is None:
+        return ""
+    frontmatter, _body = parts
+    managers: list[str] = []
+    runats: list[str] = []
+    for line in frontmatter:
+        key, separator, value = line.partition(":")
+        normalized_key = key.strip().strip("'\"")
+        if normalized_key in {"managerat", "runat"} and key != normalized_key:
+            return ""
+        if key not in {"managerat", "runat"}:
+            continue
+        target = value.strip()
+        if not separator or (key == "managerat" and TARGET_RE.fullmatch(target) is None):
+            return ""
+        if key == "runat" and target != RETIRED_RUNAT and TARGET_RE.fullmatch(target) is None:
+            return ""
+        (managers if key == "managerat" else runats).append(target)
+    if len(managers) != 1 or len(runats) != 1 or canonical_target(managers[0]) == canonical_target(runats[0]):
+        return ""
+    return managers[0]
+
+
 def active_vl_submanager_target(root: Path) -> str:
     """Find the current VL manager pane so VL child tasks route to that owner."""
     for task in parse_task_lines(root / "TODO.md"):
@@ -628,6 +660,8 @@ def owner_target_for_status_row(root: Path, row: StatusRow) -> str:
     This keeps the final output attributable without requiring every caller to
     thread owner metadata through each intermediate row.
     """
+    if row.status == "malformed_task":
+        return row.owner_target
     if row.owner_target:
         return row.owner_target
     target = row.target
@@ -651,7 +685,7 @@ def add_owner_to_status_rows(root: Path, rows: list[StatusRow]) -> list[StatusRo
         if not owner:
             owned.append(row)
             continue
-        evidence = row.evidence if " owner_target=" in row.evidence else f"{row.evidence} owner_target={owner}"
+        evidence = row.evidence if row.evidence.endswith(f" owner_target={owner}") else f"{row.evidence} owner_target={owner}"
         owned.append(replace(row, evidence=evidence, owner_target=owner))
     return owned
 
@@ -745,6 +779,7 @@ def malformed_active_task_rows(root: Path) -> list[StatusRow]:
                     "malformed_task",
                     f"strict metadata error: {reason}; repair task frontmatter before relying on lifecycle status",
                     target=task.target,
+                    owner_target=malformed_managerat_target(text, reason),
                 )
             )
     return rows

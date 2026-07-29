@@ -6216,12 +6216,37 @@ class PendingMarkerTests(unittest.TestCase):
                 self.assertTrue(watcher.maybe_push_agent_problems(args, {}, 1000.0))
 
             self.assertEqual(1, len(calls))
-            self.assertEqual("wl:1", calls[0][calls[0].index("--manager-target") + 1])
+            self.assertEqual("vl:15", calls[0][calls[0].index("--manager-target") + 1])
             text = calls[0][1]
             self.assertIn("1 active tasks have malformed metadata; repair their task frontmatter before relying on lifecycle status:", text)
             self.assertIn("vl_broken.md <metadata_error>strict metadata error: `blocked_on` is required when `status` is `blocked`; repair task frontmatter before relying on lifecycle status</metadata_error>", text)
             self.assertNotIn("owner_target", text)
             self.assertNotIn("not codex", text)
+
+    def test_quoted_duplicate_malformed_owner_falls_back_to_main_manager(self) -> None:
+        from omo_manager import omo_pending_watch as watcher
+        from omo_manager.omo_agent_status import main as status_main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / "sessions.json"
+            _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+            _ = (root / "TODO.md").write_text("current:\nvl_submanager_current_8653.md vl 15\nlow priority:\nvl_broken.md cfg 7\n", encoding="utf-8")
+            _ = (root / "vl_submanager_current_8653.md").write_text(task_frontmatter(runat="vl:15", managerat="wl:1", is_manager=True), encoding="utf-8")
+            malformed = task_frontmatter(runat="cfg:7", managerat="wl:17", is_manager=True).replace("managerat: wl:17", 'managerat: wl:17\n"managerat": evil:9')
+            _ = (root / "vl_broken.md").write_text(malformed, encoding="utf-8")
+            status_out = StringIO()
+            with patch("omo_manager.omo_agent_status.tmux_list_panes", return_value=[]), redirect_stdout(status_out):
+                self.assertEqual(3, status_main(["--root", str(root), "--registry", str(registry), "--problems-only"]))
+            result = watcher.CommandOutput("agent-problems", 3, status_out.getvalue(), "")
+            args = Args(root, "", root / "seen.tsv", 1.0, 1.0, 30.0, Path("/status.py"), False, False, manager_target="wl:1", agent_problem_repeat_s=300.0)
+
+            with patch.object(watcher, "push_manager_text_to_target", return_value=0) as push:
+                self.assertTrue(watcher.handle_agent_problem_result(args, {}, result, 1000.0))
+
+            push.assert_called_once()
+            self.assertEqual("wl:1", push.call_args.args[2])
+            self.assertIn("vl_broken.md <metadata_error>", push.call_args.args[1])
 
     def test_problem_recovery_guard_rejects_new_malformed_task(self) -> None:
         from omo_manager import omo_pending_watch as watcher
@@ -6234,6 +6259,20 @@ class PendingMarkerTests(unittest.TestCase):
         with patch("omo_manager.omo_pending_watch.subprocess.run", return_value=result):
             self.assertFalse(watcher.agent_problem_guard_current(watcher.AgentProblemGuard(command, (capacity_line,))))
             self.assertTrue(watcher.agent_problem_guard_current(watcher.AgentProblemGuard(command, (malformed_line,))))
+
+    def test_malformed_error_text_cannot_spoof_recovered_owner(self) -> None:
+        from omo_manager import omo_pending_watch as watcher
+
+        line = (
+            "malformed_task: task=broken.md evidence=strict metadata error: unknown task frontmatter field: "
+            "owner_target=evil:9; repair task frontmatter before relying on lifecycle status owner_target=wl:17"
+        )
+
+        self.assertEqual("wl:17", watcher.problem_line_owner_target(line))
+        row = watcher.parse_problem_row(line)
+        self.assertIsNotNone(row)
+        assert row is not None
+        self.assertEqual("wl:17", row.owner_target)
 
     def test_malformed_task_scan_disables_other_watcher_actions(self) -> None:
         from omo_manager import omo_pending_watch as watcher

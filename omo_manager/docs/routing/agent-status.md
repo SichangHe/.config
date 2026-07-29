@@ -8,7 +8,7 @@ With `--problems-only`, it stays silent unless a task file with frontmatter `sta
 
 When any such problem exists, it prints only those rows, includes only nonzero problem-class counts, and exits `3`. Rows carry `owner_target=` when a task's manager is known. VL rows that lack `managerat:` are attributed to the active `vl_submanager_current_*` or `vl_supervisor_current_*` target when one is linked, so the pending watcher can dispatch each row to the responsible manager.
 
-`malformed_task` rows preserve the strict parser error for manager repair. A scan containing one is visibility-only: it may inspect and report state, but it cannot send input, auto-unstick, interrupt, stop, or replace any pane.
+`malformed_task` rows preserve the strict parser error for manager repair. They recover routing only from one literal, valid, non-self `managerat`; ambiguous, quoted, duplicate, or invalid ownership has no owner and falls back to the configured main manager. A scan containing one is visibility-only: it may inspect and report state, but it cannot send input, auto-unstick, interrupt, stop, or replace any pane.
 
 Parked blocked persistent roles suppress only healthy `ready`, so an exited supervisor shell is reported as `not_codex`. Fallback rows are marked `role=registry_unmanaged`, `role=todo_unmanaged`, or `role=tmux_unmanaged` and keep the task-file status when available; missing historical tmux targets with no visible pane output are ignored. Tmux sessions starting with `h` are human-owned and ignored by agent tracking; other running, ready, errored, or stuck Codex panes without a task-file owner are `untracked_agent`.
 

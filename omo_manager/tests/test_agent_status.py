@@ -5,7 +5,7 @@ from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from omo_manager.omo_agent_status import Args, TaskFrontmatterError, classify_task, format_problem_summary, format_summary, load_local_env, load_task_state, main, parse_task_lines, parse_task_metadata, persistent_blocked_task_lines, registry_prune, session_records
+from omo_manager.omo_agent_status import Args, TaskFrontmatterError, classify_task, format_problem_summary, format_summary, load_local_env, load_task_state, main, malformed_managerat_target, parse_task_lines, parse_task_metadata, persistent_blocked_task_lines, registry_prune, session_records
 from omo_manager.omo_agent_status import SessionRecord, StatusRow, TaskLine
 from omo_manager.omo_codex_status import Args as CodexStatusArgs, Report
 
@@ -147,6 +147,52 @@ resolved_task_items: []
             self.assertIn("agent-problems: malformed_task=1", text)
             self.assertIn("malformed_task: task=broken_manager.md", text)
             self.assertIn("`blocked_on` is required", text)
+
+    def test_malformed_active_task_recovers_unambiguous_manager_owner(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / "sessions.json"
+            _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+            _ = (root / "TODO.md").write_text("low priority:\nbroken.md cfg 7\n", encoding="utf-8")
+            malformed = task_frontmatter("running", runat="cfg:7", managerat="wl:17", is_manager=True).replace("is_manager: true", "is_manager: true\nunknown: true")
+            _ = (root / "broken.md").write_text(malformed, encoding="utf-8")
+            out = StringIO()
+
+            with redirect_stdout(out):
+                self.assertEqual(3, main(["--root", str(root), "--registry", str(registry), "--problems-only"]))
+
+            row = next(line for line in out.getvalue().splitlines() if line.startswith("malformed_task: task=broken.md "))
+            self.assertIn("owner_target=wl:17", row)
+
+    def test_malformed_vl_task_with_quoted_duplicate_manager_owner_has_no_owner(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / "sessions.json"
+            _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+            _ = (root / "TODO.md").write_text("current:\nvl_submanager_current_8653.md vl 15\nlow priority:\nvl_broken.md cfg 7\n", encoding="utf-8")
+            _ = (root / "vl_submanager_current_8653.md").write_text(task_frontmatter("running", runat="vl:15", managerat="wl:1", is_manager=True), encoding="utf-8")
+            malformed = task_frontmatter("running", runat="cfg:7", managerat="wl:17", is_manager=True).replace("managerat: wl:17", 'managerat: wl:17\n"managerat": evil:9')
+            _ = (root / "vl_broken.md").write_text(malformed, encoding="utf-8")
+            out = StringIO()
+
+            with redirect_stdout(out):
+                self.assertEqual(3, main(["--root", str(root), "--registry", str(registry), "--problems-only"]))
+
+            row = next(line for line in out.getvalue().splitlines() if line.startswith("malformed_task: task=vl_broken.md "))
+            self.assertIn("unknown task frontmatter field", row)
+            self.assertNotIn("owner_target=", row)
+
+    def test_malformed_owner_recovery_requires_one_runat(self) -> None:
+        missing = task_frontmatter("running", runat="cfg:7", managerat="wl:17").replace("runat: cfg:7\n", "")
+        duplicate = task_frontmatter("running", runat="cfg:7", managerat="wl:17").replace("runat: cfg:7", "runat: cfg:7\nrunat: cfg:8")
+
+        self.assertEqual("", malformed_managerat_target(missing, "missing task frontmatter field: runat"))
+        self.assertEqual("", malformed_managerat_target(duplicate, "duplicate task frontmatter field: runat"))
+
+    def test_malformed_owner_recovery_rejects_yaml_tagged_duplicate(self) -> None:
+        tagged_duplicate = task_frontmatter("running", runat="cfg:7", managerat="wl:17").replace("managerat: wl:17", "managerat: wl:17\n!!str managerat: evil:9")
+
+        self.assertEqual("", malformed_managerat_target(tagged_duplicate, "duplicate YAML key: managerat"))
 
     def test_malformed_active_aliases_report_once_without_unstick(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

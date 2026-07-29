@@ -3789,7 +3789,7 @@ def agent_status_count_line(lines: list[str], count_line: str) -> str:
 
 
 def problem_line_owner_target(line: str) -> str:
-    match = re.search(r"\bowner_target=([A-Za-z][A-Za-z0-9_-]*:\d+(?:\.\d+)?)\b", line)
+    match = re.search(r"\sowner_target=([A-Za-z][A-Za-z0-9_-]*:\d+(?:\.\d+)?)$", line)
     return match.group(1) if match is not None else ""
 
 
@@ -4319,7 +4319,7 @@ def agent_problem_output_by_owner(args: Args, seen: dict[str, float], output: st
             continue
         if suppress_enter_attempt_row(args, seen, line, now_wall_s):
             continue
-        line_owner = "" if problem_line_status(line) == "malformed_task" else problem_line_owner_target(line)
+        line_owner = problem_line_owner_target(line)
         owner = backoff_owner_target or line_owner
         backoff_owner = backoff_owner_target or line_owner
         digest_groups.setdefault(owner, []).append(line)

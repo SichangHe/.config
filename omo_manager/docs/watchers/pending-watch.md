@@ -86,7 +86,7 @@
 - agent-problem routing
   - runs `omo_agent_status.py --problems-only` every `--agent-problem-interval-s` seconds, default `30` unless `OMO_MANAGER_AGENT_PROBLEM_INTERVAL_S` overrides it
   - scans all task owners; `OMO_MANAGER_TMUX_TARGET` only adds the main-manager self-check
-  - delivers each `malformed_task` finding with its strict metadata error to the configured main manager because malformed metadata cannot supply a trusted owner
+  - delivers each `malformed_task` finding with its strict metadata error to one unambiguous literal `managerat`; ambiguous or absent ownership falls back to the configured main manager
   - treats any scan containing `malformed_task` as visibility-only: it cannot send input, auto-unstick, interrupt, stop, or replace any pane
   - dispatches each problem group to the row's `owner_target`, falling back to `OMO_MANAGER_TMUX_TARGET` only when no owner is known
   - detects task files with frontmatter `status: running` whose pane is `error`, `not_codex`, `ready`, or `stuck_input`
