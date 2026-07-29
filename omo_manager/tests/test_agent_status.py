@@ -149,6 +149,96 @@ resolved_task_items: []
             self.assertEqual(1, text.count("malformed_task: task=broken.md"))
             self.assertIn("unstick=disabled:malformed_task_present", text)
 
+    def test_problems_only_reports_malformed_low_priority_task(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / "sessions.json"
+            _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+            _ = (root / "TODO.md").write_text("low priority:\nbroken_manager.md cfg 7\n", encoding="utf-8")
+            malformed = task_frontmatter("running", runat="cfg:7", is_manager=True).replace("status: running", "status: long_running")
+            _ = (root / "broken_manager.md").write_text(malformed.replace("managerat: mgr:1", "managerat: wl:17"), encoding="utf-8")
+            out = StringIO()
+
+            report = Report("stuck_input", ["queued input"], "queued input", True)
+            with patch("omo_manager.omo_agent_status.inspect", return_value=report), patch("omo_manager.omo_agent_status.submit_stuck_input_if_present") as submit, redirect_stdout(out):
+                self.assertEqual(3, main(["--root", str(root), "--registry", str(registry), "--problems-only"]))
+
+            submit.assert_not_called()
+            text = out.getvalue()
+            self.assertIn("agent-problems: malformed_task=1", text)
+            self.assertIn("malformed_task: task=broken_manager.md", text)
+            self.assertIn("`blocked_on` is required", text)
+            self.assertIn("owner_target=wl:17", text)
+            self.assertIn("unstick=disabled:malformed_task_present", text)
+
+    def test_malformed_active_task_with_duplicate_managerat_has_no_owner_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / "sessions.json"
+            _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+            _ = (root / "TODO.md").write_text("low priority:\nbroken_manager.md cfg 7\n", encoding="utf-8")
+            malformed = task_frontmatter("running", runat="cfg:7", is_manager=True).replace("status: running", "status: long_running").replace("managerat: mgr:1", "managerat: evil:9\nmanagerat: wl:17")
+            _ = (root / "broken_manager.md").write_text(malformed, encoding="utf-8")
+            out = StringIO()
+
+            with redirect_stdout(out):
+                self.assertEqual(3, main(["--root", str(root), "--registry", str(registry), "--problems-only"]))
+
+            text = out.getvalue()
+            self.assertIn("duplicate task frontmatter field: managerat", text)
+            self.assertNotIn("owner_target=", text)
+
+    def test_malformed_active_task_with_quoted_managerat_has_no_owner_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / "sessions.json"
+            _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+            _ = (root / "TODO.md").write_text("low priority:\nbroken_manager.md cfg 7\n", encoding="utf-8")
+            malformed = task_frontmatter("running", runat="cfg:7", is_manager=True).replace("status: running", "status: long_running").replace("managerat: mgr:1", "managerat: wl:17\n\"managerat\": evil:9")
+            _ = (root / "broken_manager.md").write_text(malformed, encoding="utf-8")
+            out = StringIO()
+
+            with redirect_stdout(out):
+                self.assertEqual(3, main(["--root", str(root), "--registry", str(registry), "--problems-only"]))
+
+            text = out.getvalue()
+            self.assertIn("unknown task frontmatter field", text)
+            self.assertNotIn("owner_target=", text)
+
+    def test_malformed_active_task_with_self_managerat_has_no_owner_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / "sessions.json"
+            _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+            _ = (root / "TODO.md").write_text("low priority:\nbroken_manager.md cfg 7\n", encoding="utf-8")
+            malformed = task_frontmatter("running", runat="cfg:7", is_manager=True).replace("managerat: mgr:1", "managerat: cfg:7.0")
+            _ = (root / "broken_manager.md").write_text(malformed, encoding="utf-8")
+            out = StringIO()
+
+            with redirect_stdout(out):
+                self.assertEqual(3, main(["--root", str(root), "--registry", str(registry), "--problems-only"]))
+
+            text = out.getvalue()
+            self.assertIn("`managerat` must be different from `runat`", text)
+            self.assertNotIn("owner_target=", text)
+
+    def test_malformed_retired_task_keeps_declared_owner_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / "sessions.json"
+            _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+            _ = (root / "TODO.md").write_text("low priority:\nbroken_manager.md wl 17\n", encoding="utf-8")
+            malformed = task_frontmatter("blocked", runat="retired", managerat="wl:17", is_manager=True, blocked_on="persistent role").replace("is_manager: true", "is_manager: true\nunknown: true")
+            _ = (root / "broken_manager.md").write_text(malformed, encoding="utf-8")
+            out = StringIO()
+
+            with redirect_stdout(out):
+                self.assertEqual(3, main(["--root", str(root), "--registry", str(registry), "--problems-only"]))
+
+            text = out.getvalue()
+            self.assertIn("unknown task frontmatter field: unknown", text)
+            self.assertIn("owner_target=wl:17", text)
+
     def test_malformed_manager_target_does_not_interrupt_waiting_subagent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

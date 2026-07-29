@@ -405,6 +405,7 @@ class AgentProblemGuard:
     root: Path | None = None
     dependency_task_file: str = ""
     dependency_snapshot: str = ""
+    reject_malformed_task: bool = False
 
 
 @dataclass(frozen=True)
@@ -577,7 +578,9 @@ def agent_problem_guard_current(guard: AgentProblemGuard) -> bool:
         return False
     expected = Counter(guard.problem_lines)
     current = Counter(result.stdout.splitlines())
-    return bool(expected) and not expected - current
+    return bool(expected) and not expected - current and not (
+        guard.reject_malformed_task and any(problem_line_status(line) == "malformed_task" for line in current)
+    )
 
 
 def run_verified_send(
@@ -3756,14 +3759,14 @@ def status_command(args: Args, problems_only: bool = False) -> list[str]:
 
 
 def agent_problem_count_line(lines: list[str]) -> str:
-    counts = {"not_codex": 0, "blocked_idle": 0, "error": 0, "manager_compaction": 0, "manager_waiting_subagent": 0, "ready": 0, "stuck_input": 0, "untracked_agent": 0, "done-registry-stale": 0}
+    counts = {"not_codex": 0, "blocked_idle": 0, "error": 0, "malformed_task": 0, "manager_compaction": 0, "manager_waiting_subagent": 0, "ready": 0, "stuck_input": 0, "untracked_agent": 0, "done-registry-stale": 0}
     for line in lines:
-        problem_match = re.match(r"^(not_codex|blocked_idle|error|manager_compaction|manager_waiting_subagent|ready|stuck_input|untracked_agent): ", line)
+        problem_match = re.match(r"^(not_codex|blocked_idle|error|malformed_task|manager_compaction|manager_waiting_subagent|ready|stuck_input|untracked_agent): ", line)
         if problem_match is not None:
             counts[problem_match.group(1)] += 1
         elif line.startswith("done-stale: "):
             counts["done-registry-stale"] += 1
-    parts = [f"{status}={counts[status]}" for status in ("not_codex", "blocked_idle", "error", "manager_compaction", "manager_waiting_subagent", "ready", "stuck_input", "untracked_agent") if counts[status]]
+    parts = [f"{status}={counts[status]}" for status in ("not_codex", "blocked_idle", "error", "malformed_task", "manager_compaction", "manager_waiting_subagent", "ready", "stuck_input", "untracked_agent") if counts[status]]
     if counts["done-registry-stale"]:
         parts.append(f"done-registry-stale={counts['done-registry-stale']}")
     return f"agent-problems: {' '.join(parts)}" if parts else ""
@@ -3785,7 +3788,7 @@ def agent_status_count_line(lines: list[str], count_line: str) -> str:
 
 
 def problem_line_owner_target(line: str) -> str:
-    match = re.search(r"\bowner_target=([A-Za-z][A-Za-z0-9_-]*:\d+(?:\.\d+)?)\b", line)
+    match = re.search(r"\sowner_target=([A-Za-z][A-Za-z0-9_-]*:\d+(?:\.\d+)?)$", line)
     return match.group(1) if match is not None else ""
 
 
@@ -3798,12 +3801,12 @@ def problem_line_target(line: str) -> str:
 
 
 def problem_line_task(line: str) -> str:
-    match = re.match(r"^(?:not_codex|blocked_idle|error|human_request|manager_compaction|manager_waiting_subagent|ready|stuck_input|untracked_agent|done-stale): task=(\S+)", line)
+    match = re.match(r"^(?:not_codex|blocked_idle|error|human_request|malformed_task|manager_compaction|manager_waiting_subagent|ready|stuck_input|untracked_agent|done-stale): task=(\S+)", line)
     return match.group(1) if match is not None else ""
 
 
 def problem_line_status(line: str) -> str:
-    match = re.match(r"^(not_codex|blocked_idle|error|human_request|manager_compaction|manager_waiting_subagent|ready|stuck_input|untracked_agent|done-stale): ", line)
+    match = re.match(r"^(not_codex|blocked_idle|error|human_request|malformed_task|manager_compaction|manager_waiting_subagent|ready|stuck_input|untracked_agent|done-stale): ", line)
     return match.group(1) if match is not None else ""
 
 
@@ -3828,12 +3831,19 @@ def parse_problem_row(line: str) -> ProblemRow | None:
         target=problem_line_target(line),
         output=problem_line_value(line, "output"),
         input_text=problem_line_value(line, "input") or problem_line_value(line, "output"),
-        reason=problem_line_value(line, "reason"),
+        reason=malformed_problem_evidence(line) if status == "malformed_task" else problem_line_value(line, "reason"),
         pending_item=problem_line_value(line, "pending_item"),
         owner_target=problem_line_owner_target(line),
         unstick=problem_line_unstick(line),
         main_manager=bool(task == "manager" and re.search(r"\brole=manager\b", line)),
     )
+
+
+def malformed_problem_evidence(line: str) -> str:
+    """Keep strict metadata errors opaque while removing a final route suffix."""
+
+    match = re.match(r"^malformed_task: task=\S+ evidence=(.*?)(?:\sowner_target=[A-Za-z][A-Za-z0-9_-]*:\d+(?:\.\d+)?)?$", line)
+    return match.group(1) if match is not None else ""
 
 
 def capacity_problem_row(line: str) -> ProblemRow | None:
@@ -4057,7 +4067,7 @@ def submit_capacity_resume(
     )
     owner_target = row.owner_target or args.manager_target
     options = CodexSendOptions(1, 0.15, False, DEFAULT_TMUX_SUBMIT_VERIFY_TIMEOUT_S, False)
-    guard = AgentProblemGuard(tuple([*status_command(args, True), "--no-auto-unstick"]), (line,), root=args.root)
+    guard = AgentProblemGuard(tuple([*status_command(args, True), "--no-auto-unstick"]), (line,), root=args.root, reject_malformed_task=True)
     fallback = (
         DeliveryFailureFallback(row.target, owner_target, alert, options, retry_event)
         if owner_target and not same_tmux_target(row.target, owner_target)
@@ -4260,6 +4270,8 @@ def problem_row_line(row: ProblemRow) -> str:
     if row.status == "blocked_idle":
         reason = row.reason or row.output
         return f"{label} {tagged_text('blocked_on', reason)}"
+    if row.status == "malformed_task":
+        return f"{label} {tagged_text('metadata_error', row.reason)}"
     if row.status == "done-stale":
         return label
     return label
@@ -4272,6 +4284,7 @@ def problem_section(status: str, rows: list[ProblemRow]) -> list[str]:
         "not_codex": f"{len(rows)} not codex; check if agent failed to launch:",
         "blocked_idle": f"{len(rows)} blocked agents are ready; if they are not actually blocked, correct their status, otherwise make sure whatever is blocking them is being resolved:",
         "error": f"{len(rows)} have visible errors; inspect the pane, fix the error, or restart them:",
+        "malformed_task": f"{len(rows)} active task records have invalid metadata; repair the task frontmatter only, without stopping, restarting, or replacing panes:",
         "manager_compaction": f"{len(rows)} are compacting; reread MANAGER.md after compaction unless the summary already included it:",
         "manager_waiting_subagent": f"{len(rows)} managers are waiting on a subagent and could not be interrupted automatically; inspect or interrupt them:",
         "ready": f"{len(rows)} ready and not blocked; consider resuming or closing them:",
@@ -4288,7 +4301,7 @@ def format_agent_problem_report(lines: list[str]) -> str:
     rows = [row for line in lines if (row := parse_problem_row(line)) is not None and row.status != "human_request"]
     if not rows:
         return ""
-    order = ("not_codex", "untracked_agent", "blocked_idle", "error", "manager_compaction", "manager_waiting_subagent", "ready", "stuck_input", "done-stale")
+    order = ("not_codex", "untracked_agent", "blocked_idle", "error", "malformed_task", "manager_compaction", "manager_waiting_subagent", "ready", "stuck_input", "done-stale")
     parts = [AGENT_PROBLEM_HEADER, DELIVERY_RECOVERY_POLICY]
     for status in order:
         parts.extend(problem_section(status, [row for row in rows if row.status == status]))
@@ -4836,7 +4849,8 @@ def handle_agent_problem_result(
         return dependency_changed or reminders_changed
     if result.stderr.strip():
         output = f"{output}\nstderr:\n{result.stderr.strip()}".strip()
-    output, capacity_changed = handle_capacity_problems(args, seen, output, now_wall_s)
+    malformed_active_task_present = any(problem_line_status(line) == "malformed_task" for line in output.splitlines()[1:])
+    output, capacity_changed = (output, False) if malformed_active_task_present else handle_capacity_problems(args, seen, output, now_wall_s)
     if not output:
         return capacity_changed or dependency_changed or reminders_changed
     output, ready_report_changed = handle_ready_report_reminders(args, seen, output, now_wall_s, reminder_targets)

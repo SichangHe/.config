@@ -582,6 +582,38 @@ def managerat_target(path: Path | None, work_log_root: Path | None = None) -> st
     return metadata.managerat if metadata is not None else ""
 
 
+def malformed_managerat_target(text: str) -> str:
+    """Read only an unambiguous manager target from malformed frontmatter."""
+
+    try:
+        frontmatter, _body = frontmatter_parts(text)
+    except TaskFrontmatterError:
+        return ""
+    targets: list[str] = []
+    runats: list[str] = []
+    for line in frontmatter:
+        key, separator, value = line.partition(":")
+        if key.strip().strip("'\"") == "managerat" and key != "managerat":
+            return ""
+        if key not in {"managerat", "runat"}:
+            continue
+        if not separator:
+            return ""
+        target = value.strip()
+        if key == "runat" and target == RETIRED_RUNAT:
+            runats.append(target)
+            continue
+        if TARGET_RE.fullmatch(target) is None:
+            return ""
+        if key == "managerat":
+            targets.append(target)
+        else:
+            runats.append(target)
+    if len(targets) != 1 or any(canonical_target(targets[0]) == canonical_target(runat) for runat in runats):
+        return ""
+    return targets[0]
+
+
 def active_vl_submanager_target(root: Path) -> str:
     """Find the current VL manager pane so VL child tasks route to that owner."""
     for task in parse_task_lines(root / "TODO.md"):
@@ -651,7 +683,7 @@ def add_owner_to_status_rows(root: Path, rows: list[StatusRow]) -> list[StatusRo
         if not owner:
             owned.append(row)
             continue
-        evidence = row.evidence if " owner_target=" in row.evidence else f"{row.evidence} owner_target={owner}"
+        evidence = row.evidence if row.evidence.endswith(f" owner_target={owner}") else f"{row.evidence} owner_target={owner}"
         owned.append(replace(row, evidence=evidence, owner_target=owner))
     return owned
 
@@ -745,6 +777,7 @@ def malformed_active_task_rows(root: Path) -> list[StatusRow]:
                     "malformed_task",
                     f"strict metadata error: {reason}; repair task frontmatter before relying on lifecycle status",
                     target=task.target,
+                    owner_target=malformed_managerat_target(text),
                 )
             )
     return rows

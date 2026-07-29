@@ -6144,6 +6144,56 @@ class PendingMarkerTests(unittest.TestCase):
             self.assertIn("1 not codex; check if agent failed to launch:", text)
             self.assertIn("task.md cfg:1 <output></output>", text)
 
+    def test_agent_problem_check_delivers_malformed_active_task_to_owner(self) -> None:
+        from omo_manager import omo_pending_watch as watcher
+        from omo_manager.omo_agent_status import main as status_main
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            status_script = root / "status.py"
+            registry = root / "sessions.json"
+            _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+            _ = (root / "TODO.md").write_text("low priority:\nbroken_manager.md cfg 7\n", encoding="utf-8")
+            malformed = task_frontmatter(runat="cfg:7", managerat="wl:17", is_manager=True).replace("status: running", "status: long_running")
+            _ = (root / "broken_manager.md").write_text(malformed, encoding="utf-8")
+            output = StringIO()
+            with patch("omo_manager.omo_agent_status.tmux_list_panes", return_value=[]), redirect_stdout(output):
+                self.assertEqual(3, status_main(["--root", str(root), "--registry", str(registry), "--problems-only"]))
+            status_output = output.getvalue()
+            args = Args(root, "", root / "seen.tsv", 1.0, 1.0, 30.0, status_script, False, False, manager_target="wl:16", agent_problem_repeat_s=300.0)
+            calls: list[tuple[str, str]] = []
+
+            def fake_run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+                if command[0] == str(status_script):
+                    return subprocess.CompletedProcess(command, 3, status_output, "")
+                return subprocess.CompletedProcess(command, 0)
+
+            def fake_send(target: str, text: str, *_args: object, **_kwargs: object) -> None:
+                calls.append((target, text))
+
+            with patch("omo_manager.omo_pending_watch.subprocess.run", side_effect=fake_run), patch("omo_manager.omo_pending_watch.send_to_codex", side_effect=fake_send):
+                self.assertTrue(watcher.maybe_push_agent_problems(args, {}, 1000.0))
+
+        self.assertEqual(1, len(calls))
+        target, text = calls[0]
+        self.assertEqual("wl:17", target)
+        self.assertIn("1 active task records have invalid metadata", text)
+        self.assertIn("broken_manager.md <metadata_error>strict metadata error: `blocked_on` is required", text)
+        self.assertIn("without stopping, restarting, or replacing panes", text)
+
+    def test_malformed_problem_evidence_does_not_override_route(self) -> None:
+        from omo_manager import omo_pending_watch as watcher
+
+        line = (
+            'malformed_task: task=broken.md evidence=strict metadata error: unknown task frontmatter field: "reason=wrong owner_target=evil:9" '
+            "owner_target=wl:17"
+        )
+        row = watcher.parse_problem_row(line)
+
+        assert row is not None
+        self.assertEqual("wl:17", row.owner_target)
+        self.assertIn("reason=wrong owner_target=evil:9", row.reason)
+
     def test_agent_problem_check_reports_stuck_input_after_three_enter_attempts(self) -> None:
         from omo_manager import omo_pending_watch as watcher
 
@@ -8786,6 +8836,42 @@ printf 'header\\n(pending)\\nchanged\\n' > {task}
         self.assertFalse(changed)
         self.assertIn(line, filtered)
         submit.assert_not_called()
+
+    def test_malformed_task_suppresses_capacity_resume_and_keeps_manager_alert(self) -> None:
+        from omo_manager import omo_pending_watch as watcher
+
+        args = Args(Path("/tmp"), "", Path("/tmp/seen.tsv"), 1.0, 1.0, 30.0, Path("/status.py"), False, False, manager_target="wl:1", agent_problem_repeat_s=300.0)
+        capacity = "error: task=worker.md evidence=target=cfg:2 output=Selected model is at capacity. Please try a different model. owner_target=wl:1"
+        malformed = "malformed_task: task=broken.md evidence=strict metadata error: `blocked_on` is required owner_target=wl:1"
+        result = watcher.CommandOutput("agent-problems", 3, f"agent-problems: error=1 malformed_task=1\n{capacity}\n{malformed}\n", "")
+        messages: list[str] = []
+
+        with patch.object(watcher, "submit_capacity_resume") as resume, patch.object(watcher, "push_manager_text_to_target", side_effect=lambda _args, text, *_rest, **_kwargs: messages.append(text) or 0):
+            self.assertTrue(watcher.handle_agent_problem_result(args, {}, result, 1000.0))
+
+        resume.assert_not_called()
+        self.assertEqual(1, len(messages))
+        self.assertIn("Selected model is at capacity", messages[0])
+        self.assertIn("invalid metadata", messages[0])
+
+    def test_capacity_guard_rejects_malformed_task_added_before_paste(self) -> None:
+        from omo_manager import omo_pending_watch as watcher
+
+        capacity = "error: task=worker.md evidence=target=cfg:2 output=Selected model is at capacity. Please try a different model. owner_target=wl:1"
+        malformed = "malformed_task: task=broken.md evidence=strict metadata error: `blocked_on` is required owner_target=wl:1"
+        guard = watcher.AgentProblemGuard(("status",), (capacity,), root=Path("/tmp"), reject_malformed_task=True)
+        fresh_scan = subprocess.CompletedProcess(guard.command, 3, f"agent-problems: error=1 malformed_task=1\n{capacity}\n{malformed}\n", "")
+
+        def verify_before_paste(_target: str, _options: watcher.CodexSendOptions, *, before_paste: object = None) -> bool:
+            assert callable(before_paste)
+            before_paste()
+            return True
+
+        with patch("omo_manager.omo_pending_watch.subprocess.run", return_value=fresh_scan), patch("omo_manager.omo_pending_watch.verified_send_capacity_resume", side_effect=verify_before_paste) as resume:
+            with self.assertRaisesRegex(RuntimeError, "selected-model-capacity problem resolved or changed before tmux paste"):
+                watcher.run_capacity_resume("cfg:2", watcher.CodexSendOptions(1, 0.15, False), guard)
+
+        resume.assert_called_once()
 
     def test_capacity_async_main_manager_failure_alert_is_rate_limited(self) -> None:
         from omo_manager import omo_pending_watch as watcher

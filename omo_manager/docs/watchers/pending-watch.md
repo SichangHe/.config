@@ -88,6 +88,7 @@
   - scans all task owners; `OMO_MANAGER_TMUX_TARGET` only adds the main-manager self-check
   - dispatches each problem group to the row's `owner_target`, falling back to `OMO_MANAGER_TMUX_TARGET` only when no owner is known
   - detects task files with frontmatter `status: running` whose pane is `error`, `not_codex`, `ready`, or `stuck_input`
+  - routes each `malformed_task` row for a TODO-linked active task in `current`, `human pending`, or `low priority` to its owner with the strict metadata error; it is visibility-only and never sends input, auto-unsticks, interrupts, stops, restarts, or replaces a pane
   - detects blocked task files whose pane is `error`, `not_codex`, or `stuck_input`; a `ready` blocked manager is quiet only for a human wait or an owned acyclic tree of exact comma-separated blocker lists whose distinct leaves are valid running tasks without pending reports
   - remembers each accepted dependency tree in process-local state and alerts once if a blocker list or valid leaf target changes; it also alerts when a node becomes missing, inactive, malformed, cyclic, ambiguously owned, target-reusing, or report-bearing
   - detects manager pane problems when `OMO_MANAGER_TMUX_TARGET` is set
