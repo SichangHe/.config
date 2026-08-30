@@ -172,7 +172,12 @@ The launch operation must:
    instruction approval, Human source, prompt, manifest, Codex-home inventory,
    runtime, manager, target ownership, and every supplied digest under locks.
 2. Create an owner-private durable launch receipt in `reserved` state before a
-   process exists.
+   process exists. Bind task bytes to receipt phase before any process creation
+   or task/receipt mutation: no receipt and `reserved` require the exact blocked
+   successor; `process` permits the exact blocked bytes or the exact running
+   bytes because a crash may separate the atomic task update from its receipt
+   transition; `task` and `committed` require the exact running bytes. Every
+   other phase/task pairing is incoherent and must fail closed before mutation.
 3. After the final absence check, generate an unpredictable creation capability
    in memory. Do not put it in the journal or receipt before creation. Create
    only the exact absent pane-zero window at the distinct target in an existing

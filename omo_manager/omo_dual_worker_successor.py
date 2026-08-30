@@ -1531,18 +1531,37 @@ def maybe_crash_launch(phase: str) -> None:
         os._exit(87)
 
 
-def reauthenticate_binding(binding: PreparedBinding, *, task_may_run: bool) -> None:
+def task_bytes_for_receipt_phase(binding: PreparedBinding, receipt_phase: str | None) -> tuple[bytes, ...]:
+    """Return the only successor bytes coherent with one durable receipt phase."""
+
+    blocked = binding.successor_data
+    running = running_task_bytes(binding)
+    if receipt_phase is None or receipt_phase == "reserved":
+        return (blocked,)
+    if receipt_phase == "process":
+        # A crash can occur either before the task update or after that atomic
+        # update but before the following receipt transition.
+        return (blocked, running)
+    if receipt_phase in {"task", "committed"}:
+        return (running,)
+    raise DualSuccessorError("launch receipt phase is invalid for task custody")
+
+
+def require_task_receipt_coherence(binding: PreparedBinding, receipt_phase: str | None) -> bytes:
+    current = current_bytes(binding.successor_path)
+    if current not in task_bytes_for_receipt_phase(binding, receipt_phase):
+        phase = "absent" if receipt_phase is None else receipt_phase
+        raise DualSuccessorError(f"successor task bytes are incoherent with launch receipt phase {phase}")
+    return current
+
+
+def reauthenticate_binding(binding: PreparedBinding, *, receipt_phase: str | None) -> None:
     if custody_digest(binding.prepare_args) != binding.prepare_args.custody_sha256:
         raise DualSuccessorError("exact PrepareArgs custody binding changed before launch")
     current_journal = read_snapshot(binding.journal.path, "committed dual-successor journal")
     if current_journal.data != binding.journal.data or stat.S_IMODE(current_journal.state.st_mode) != 0o600:
         raise DualSuccessorError("committed journal changed after immutable handoff")
-    current_task = current_bytes(binding.successor_path)
-    blocked = binding.successor_data
-    running = running_task_bytes(binding)
-    allowed = {blocked, running} if task_may_run else {blocked}
-    if current_task not in allowed:
-        raise DualSuccessorError("successor task changed after immutable handoff")
+    _ = require_task_receipt_coherence(binding, receipt_phase)
     for path, expected, label in (
         (binding.shadow_path, binding.shadow_after, "shadow source"),
         (binding.canonical_path, binding.canonical_after, "canonical source"),
@@ -1785,17 +1804,22 @@ def launch_successor(
             key=str,
         ):
             locks.enter_context(task_file_lock(path))
-        reauthenticate_binding(binding, task_may_run=True)
-        initial_inventory = pinned_pane_inventory(manifest_config=binding.manifest)
-        protected_sha = protected_inventory_sha256(binding, initial_inventory)
         if receipt_path.exists() or receipt_path.is_symlink():
             receipt = read_snapshot(receipt_path, "dual-successor launch receipt")
             receipt_value = parse_receipt(receipt, binding)
+            phase: str | None = str(receipt_value["phase"])
+        else:
+            receipt = None
+            receipt_value = None
+            phase = None
+        reauthenticate_binding(binding, receipt_phase=phase)
+        initial_inventory = pinned_pane_inventory(manifest_config=binding.manifest)
+        protected_sha = protected_inventory_sha256(binding, initial_inventory)
+        if receipt is not None and receipt_value is not None:
             if receipt_value["protected_inventory_sha256"] != protected_sha:
                 raise DualSuccessorError("protected target inventory changed after launch receipt creation")
         else:
-            if current_bytes(binding.successor_path) != binding.successor_data:
-                raise DualSuccessorError("launch cannot create a receipt after the successor changed")
+            _ = require_task_receipt_coherence(binding, None)
             if binding.new_target in initial_inventory:
                 raise DualSuccessorError("fresh target became occupied before launch receipt creation")
             receipt = create_snapshot(
@@ -1804,7 +1828,9 @@ def launch_successor(
                 0o600,
             )
             receipt_value = parse_receipt(receipt, binding)
-        phase = str(receipt_value["phase"])
+            phase = "reserved"
+        assert receipt is not None and receipt_value is not None and phase is not None
+        _ = require_task_receipt_coherence(binding, phase)
         if phase == "reserved":
             maybe_crash_launch("reserved")
         pane = initial_inventory.get(binding.new_target)
@@ -1819,11 +1845,13 @@ def launch_successor(
             raise DualSuccessorError("an unrecorded target appeared after reservation; foreign state is preserved")
         process = prove_process(binding, pane, creation_capability=creation_capability)
         if phase == "reserved":
+            _ = require_task_receipt_coherence(binding, "reserved")
             receipt = transition_receipt(receipt, binding, "process", pane, process, protected_sha, creation_capability)
             phase = "process"
             maybe_crash_launch("process")
         elif not receipt_matches_process(receipt_value, pane, process):
             raise DualSuccessorError("recorded process identity does not match the exact live Codex process")
+        _ = require_task_receipt_coherence(binding, phase)
         current = read_snapshot(binding.successor_path, "prepared successor task")
         running = running_task_bytes(binding)
         if current.data == binding.successor_data:
@@ -1836,7 +1864,7 @@ def launch_successor(
             receipt = transition_receipt(receipt, binding, "task", pane, process, protected_sha, creation_capability)
             phase = "task"
             maybe_crash_launch("task")
-        reauthenticate_binding(binding, task_may_run=True)
+        reauthenticate_binding(binding, receipt_phase=phase)
         final_process = prove_process(binding, pane, creation_capability=creation_capability)
         if final_process != process:
             raise DualSuccessorError("Codex process identity changed before launch commit")

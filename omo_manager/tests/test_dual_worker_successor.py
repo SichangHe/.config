@@ -393,6 +393,31 @@ class DualSuccessorTests(unittest.TestCase):
             after = {path.name: path.read_bytes() for path in paths}
             self.assertEqual(before, after)
 
+    def test_every_receipt_phase_accepts_only_its_coherent_task_bytes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            _ = prepare_test(fixture.args)
+            prepared_sha = sha((fixture.root / "successor.md").read_bytes())
+            binding = binding_test(fixture, prepared_task_sha=prepared_sha)
+            blocked = binding.successor_data
+            running = dual.running_task_bytes(binding)
+            allowed = {
+                None: {blocked},
+                "reserved": {blocked},
+                "process": {blocked, running},
+                "task": {running},
+                "committed": {running},
+            }
+            for phase, expected in allowed.items():
+                for label, task_bytes in (("blocked", blocked), ("running", running), ("unknown", blocked + b"unknown\n")):
+                    with self.subTest(phase=phase, task=label):
+                        (fixture.root / "successor.md").write_bytes(task_bytes)
+                        if task_bytes in expected:
+                            self.assertEqual(task_bytes, dual.require_task_receipt_coherence(binding, phase))
+                        else:
+                            with self.assertRaisesRegex(dual.DualSuccessorError, "incoherent with launch receipt phase"):
+                                _ = dual.require_task_receipt_coherence(binding, phase)
+
     def test_authenticated_approval_cannot_replay_to_a_different_transaction(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Fixture(Path(tmp))
@@ -671,6 +696,34 @@ class RealTmuxLaunchTests(unittest.TestCase):
                 assert task is not None
                 self.assertEqual("blocked", task.status)
                 self.assertEqual(QUEUE, task.pending_task_items)
+        finally:
+            _ = self.tmux("kill-session", "-t", session)
+
+    def test_reserved_receipt_with_preadvanced_running_task_creates_no_process_and_mutates_nothing(self) -> None:
+        session = f"dual{uuid.uuid4().hex[:10]}"
+        created = self.tmux("new-session", "-d", "-s", session, "-n", "base")
+        self.assertEqual(0, created.returncode, created.stderr)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                fixture = self.prepare_real(Path(tmp), session)
+                prepared_sha = sha((fixture.root / "successor.md").read_bytes())
+                binding = binding_test(fixture, prepared_task_sha=prepared_sha)
+                inventory = dual.pinned_pane_inventory(manifest_config=binding.manifest)
+                protected_sha = dual.protected_inventory_sha256(binding, inventory)
+                receipt = dual.launch_receipt_path(fixture.journal)
+                receipt.write_bytes(dual.canonical_json(dual.receipt_record(binding, "reserved", protected_inventory_sha256=protected_sha)))
+                receipt.chmod(0o600)
+                (fixture.root / "successor.md").write_bytes(dual.running_task_bytes(binding))
+                task_before = (fixture.root / "successor.md").read_bytes()
+                receipt_before = receipt.read_bytes()
+                self.assertNotIn(binding.new_target, dual.pinned_pane_inventory(manifest_config=binding.manifest))
+
+                with self.assertRaisesRegex(dual.DualSuccessorError, "incoherent with launch receipt phase reserved"):
+                    _ = launch_test(fixture, prepared_task_sha=prepared_sha)
+
+                self.assertEqual(task_before, (fixture.root / "successor.md").read_bytes())
+                self.assertEqual(receipt_before, receipt.read_bytes())
+                self.assertNotIn(binding.new_target, dual.pinned_pane_inventory(manifest_config=binding.manifest))
         finally:
             _ = self.tmux("kill-session", "-t", session)
 
