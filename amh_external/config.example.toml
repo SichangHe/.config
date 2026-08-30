@@ -1,0 +1,62 @@
+generation = 1
+
+[routing.human_email]
+default_agent = "human-contact"
+fallback_agent = "main"
+
+[[jobs]]
+id = "example.periodic"
+enabled = false
+argv = ["/usr/local/libexec/amh-example-adapter", "run"]
+every_seconds = 900
+timeout_seconds = 120
+lease_grace_seconds = 30
+adapter_schema = "example.request/v1"
+result_schema = "example.receipt/v1"
+capabilities = ["example.read"]
+dependencies = []
+
+[jobs.retry]
+initial_seconds = 5
+max_seconds = 300
+max_attempts = 5
+
+[[residents]]
+id = "human-contact"
+enabled = true
+presence = "always"
+role = "manager"
+owner = "Human"
+provider = "example-provider"
+provider_agent_ref = "configured-outside-source"
+reconcile_argv = ["/usr/local/libexec/amh-runtime-adapter", "reconcile"]
+executable_sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+prompt_ref = "prompts/human-contact.txt"
+prompt_sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+timeout_seconds = 120
+health_interval_seconds = 30
+
+[residents.restart]
+initial_seconds = 5
+max_seconds = 300
+max_attempts = 5
+
+[[residents]]
+id = "main"
+enabled = true
+presence = "always"
+role = "manager"
+owner = "Human"
+provider = "example-provider"
+provider_agent_ref = "configured-outside-source"
+reconcile_argv = ["/usr/local/libexec/amh-runtime-adapter", "reconcile"]
+executable_sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+prompt_ref = "prompts/main.txt"
+prompt_sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+timeout_seconds = 120
+health_interval_seconds = 30
+
+[residents.restart]
+initial_seconds = 5
+max_seconds = 300
+max_attempts = 5
