@@ -10,7 +10,7 @@ control flow
   - classify expired resident attempts as unknown
 - periodic job
   - verify the caller's configuration generation inside the claim transaction
-  - require dependencies' last durable state to be succeeded
+  - atomically require the snapshotted due generation, due time, retry backoff, enabled state, dependencies, and singleton claim eligibility
   - derive logical request identity from job, due generation, and config generation
   - claim one SQLite-serialized attempt and increment its fence generation
   - write bounded request, clear inherited environment, and launch absolute argv

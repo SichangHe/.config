@@ -46,10 +46,12 @@ pub struct ResidentStatus {
 #[derive(Debug)]
 pub enum Claim {
     Started(Attempt),
+    NotDue,
     Busy,
     Unknown,
     AlreadySucceeded,
     RetryExhausted,
+    DependenciesPending,
 }
 
 #[derive(Debug)]
@@ -300,28 +302,15 @@ impl Store {
             .with_context(|| format!("job `{id}` has not been synchronized"))
     }
 
-    pub fn due_job_ids(&self, now_ms: i64) -> Result<Vec<String>> {
+    pub fn due_jobs(&self, now_ms: i64) -> Result<Vec<(String, i64)>> {
         let mut statement = self.connection.prepare(
-            "SELECT id FROM jobs WHERE enabled=1 AND next_due_ms IS NOT NULL AND next_due_ms<=?1
+            "SELECT id, due_generation FROM jobs
+             WHERE enabled=1 AND next_due_ms IS NOT NULL AND next_due_ms<=?1
              ORDER BY next_due_ms, id",
         )?;
-        let rows = statement.query_map([now_ms], |row| row.get(0))?;
+        let rows = statement.query_map([now_ms], |row| Ok((row.get(0)?, row.get(1)?)))?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
             .context("list due jobs")
-    }
-
-    pub fn dependencies_ready(&self, job: &JobConfig) -> Result<bool> {
-        for dependency in &job.dependencies {
-            let state: String = self.connection.query_row(
-                "SELECT last_state FROM jobs WHERE id=?1",
-                [dependency],
-                |row| row.get(0),
-            )?;
-            if state != "succeeded" {
-                return Ok(false);
-            }
-        }
-        Ok(true)
     }
 
     pub fn stale_job_attempts(&self, job_id: &str, now_ms: i64) -> Result<Vec<StaleAttempt>> {
@@ -368,10 +357,13 @@ impl Store {
             .context("list all stale job attempts")
     }
 
+    // 🧑 “Make them have parity”
+    #[allow(clippy::too_many_arguments)]
     pub fn claim_job(
         &mut self,
         config: &Config,
         job: &JobConfig,
+        expected_due_generation: i64,
         request_id: &str,
         attempt_id: &str,
         now_ms: i64,
@@ -381,11 +373,25 @@ impl Store {
             .connection
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         assert_config(&transaction, config)?;
-        let status: (i64, String, u32) = transaction.query_row(
-            "SELECT lease_generation, last_state, retry_count FROM jobs WHERE id=?1",
+        let status: (bool, i64, Option<i64>, i64, String, u32) = transaction.query_row(
+            "SELECT enabled, due_generation, next_due_ms, lease_generation, last_state, retry_count
+             FROM jobs WHERE id=?1",
             [&job.id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
         )?;
+        ensure!(status.0, "job `{}` is disabled", job.id);
+        if status.1 != expected_due_generation {
+            return Ok(Claim::NotDue);
+        }
         let running: bool = transaction.query_row(
             "SELECT EXISTS(SELECT 1 FROM job_attempts WHERE job_id=?1 AND state='running')",
             [&job.id],
@@ -402,16 +408,29 @@ impl Store {
                 |row| row.get(0),
             )
             .optional()?;
+        if previous.as_deref() == Some("unknown") || status.4 == "unknown" {
+            return Ok(Claim::Unknown);
+        }
+        if status.2.is_none_or(|next_due_ms| next_due_ms > now_ms) {
+            return Ok(Claim::NotDue);
+        }
+        for dependency in &job.dependencies {
+            let state: String = transaction.query_row(
+                "SELECT last_state FROM jobs WHERE id=?1",
+                [dependency],
+                |row| row.get(0),
+            )?;
+            if state != "succeeded" {
+                return Ok(Claim::DependenciesPending);
+            }
+        }
         if previous.as_deref() == Some("succeeded") {
             return Ok(Claim::AlreadySucceeded);
         }
-        if previous.as_deref() == Some("unknown") || status.1 == "unknown" {
-            return Ok(Claim::Unknown);
-        }
-        if status.2 >= job.retry.max_attempts {
+        if status.5 >= job.retry.max_attempts {
             return Ok(Claim::RetryExhausted);
         }
-        let fence_generation = status.0 + 1;
+        let fence_generation = status.3 + 1;
         transaction.execute(
             "INSERT INTO job_attempts(attempt_id, job_id, request_id, config_generation,
                 result_schema, fence_generation, started_ms, deadline_ms, state)

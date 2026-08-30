@@ -4,6 +4,8 @@
 
 - success and explicit failure receipts update schedule and bounded retry state
 - two independent SQLite connections race for one job and only one claims it
+- two live supervisors snapshot one due generation before either claims; after one succeeds, the stale supervisor cannot run the advanced generation early
+- two live supervisors snapshot one due generation before either claims; after one fails, the stale supervisor cannot bypass durable retry backoff
 - an adapter performs one external file effect without a receipt; the next trigger remains unknown and does not repeat it
 - a real CLI supervisor process is killed after an atomic receipt appears; restart consumes that receipt without rerunning the request
 - a resident reconciliation process is killed after its receipt; a newer desired generation stays pending and unobserved

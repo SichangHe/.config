@@ -3,7 +3,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
-    sync::{Arc, Barrier},
+    sync::{Arc, Barrier, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -15,7 +15,7 @@ use amh_external::{
     engine::{Engine, ReconcileResult, RunResult},
     now_ms,
     protocol::{JobReceipt, ReceiptOutcome, ResidentReceipt},
-    store::{Claim, ResidentClaim, Store},
+    store::{Claim, JobStatus, ResidentClaim, Store},
 };
 use anyhow::{Context, Result, ensure};
 use tempfile::TempDir;
@@ -112,6 +112,9 @@ else:
         "healthy": request["operation"] == "ensure",
     }
 target = pathlib.Path(os.environ["AMH_RECEIPT_PATH"])
+if len(sys.argv) > 2:
+    with pathlib.Path(sys.argv[2]).open("a") as stream:
+        stream.write(request["request_id"] + "\n")
 temporary = target.with_suffix(".tmp")
 temporary.write_text(json.dumps(receipt))
 temporary.chmod(0o600)
@@ -194,6 +197,7 @@ fn concurrent_claim_has_one_active_run() -> Result<()> {
                 store.claim_job(
                     &config,
                     &job,
+                    1,
                     "same-request",
                     &format!("attempt-{suffix}"),
                     now,
@@ -208,6 +212,75 @@ fn concurrent_claim_has_one_active_run() -> Result<()> {
         .map(|thread| thread.join().expect("claim thread panicked"))
         .collect::<Result<Vec<_>>>()?;
     ensure!(started.into_iter().filter(|started| *started).count() == 1);
+    Ok(())
+}
+
+fn two_supervisor_stale_due_snapshot(
+    mode: &str,
+) -> Result<(RunResult, RunResult, JobStatus, usize, i64)> {
+    let (temp, script, mut config) = setup()?;
+    let state = temp.path().join("state");
+    let database = state.join("control-plane.sqlite3");
+    let effects = temp.path().join("effects");
+    config.jobs[0] = job(&script, mode);
+    config.jobs[0].argv.push(effects.display().to_string());
+    let now = now_ms()?;
+    initialized_store(&database, &config, now)?;
+
+    let (ready_tx, ready_rx) = mpsc::channel();
+    let mut turns = Vec::new();
+    let mut supervisors = Vec::new();
+    for _ in 0..2 {
+        let database = database.clone();
+        let config = config.clone();
+        let state = state.clone();
+        let ready_tx = ready_tx.clone();
+        let (turn_tx, turn_rx) = mpsc::channel();
+        turns.push(turn_tx);
+        supervisors.push(thread::spawn(move || -> Result<RunResult> {
+            let mut store = Store::open(&database)?;
+            let due = store.due_jobs(now)?;
+            ensure!(due.len() == 1);
+            ready_tx.send(())?;
+            turn_rx.recv()?;
+            let mut engine = Engine {
+                config: &config,
+                store: &mut store,
+                state_dir: &state,
+            };
+            engine.run_job(&due[0].0, Some(due[0].1), now)
+        }));
+    }
+    ready_rx.recv()?;
+    ready_rx.recv()?;
+    turns[0].send(())?;
+    let first = supervisors.remove(0).join().expect("supervisor panicked")?;
+    turns[1].send(())?;
+    let second = supervisors.remove(0).join().expect("supervisor panicked")?;
+    let status = Store::open(&database)?.job("periodic.example")?;
+    let effect_count = fs::read_to_string(effects)?.lines().count();
+    Ok((first, second, status, effect_count, now))
+}
+
+#[test]
+fn stale_two_supervisor_snapshot_after_success_is_not_claimed() -> Result<()> {
+    let (first, second, status, effect_count, now) = two_supervisor_stale_due_snapshot("success")?;
+    ensure!(matches!(first, RunResult::Succeeded));
+    ensure!(matches!(second, RunResult::NotDue));
+    ensure!(status.due_generation == 2 && status.retry_count == 0);
+    ensure!(status.next_due_ms.is_some_and(|due_ms| due_ms > now));
+    ensure!(effect_count == 1);
+    Ok(())
+}
+
+#[test]
+fn stale_two_supervisor_snapshot_during_failure_backoff_is_not_claimed() -> Result<()> {
+    let (first, second, status, effect_count, now) = two_supervisor_stale_due_snapshot("failed")?;
+    ensure!(matches!(first, RunResult::Failed));
+    ensure!(matches!(second, RunResult::NotDue));
+    ensure!(status.due_generation == 1 && status.retry_count == 1);
+    ensure!(status.next_due_ms.is_some_and(|due_ms| due_ms > now));
+    ensure!(effect_count == 1);
     Ok(())
 }
 
@@ -414,18 +487,24 @@ fn new_config_generation_reopens_exhausted_job_and_resident() -> Result<()> {
             state_dir: &state,
         };
         engine.initialize(now)?;
-        for offset in 0..4 {
+        let mut due_ms = now;
+        for attempt in 0..4 {
             ensure!(matches!(
-                engine.run_job("periodic.example", None, now + offset)?,
+                engine.run_job("periodic.example", None, due_ms)?,
                 RunResult::Failed
             ));
+            due_ms = engine
+                .store
+                .job("periodic.example")?
+                .next_due_ms
+                .context("failed job has no retry due time")?;
             ensure!(matches!(
-                engine.reconcile_resident("human-contact", true, now + offset)?,
+                engine.reconcile_resident("human-contact", true, now + attempt)?,
                 ReconcileResult::Failed
             ));
         }
         ensure!(matches!(
-            engine.run_job("periodic.example", None, now + 5)?,
+            engine.run_job("periodic.example", None, due_ms)?,
             RunResult::RetryExhausted
         ));
         ensure!(matches!(
@@ -438,14 +517,14 @@ fn new_config_generation_reopens_exhausted_job_and_resident() -> Result<()> {
     config.jobs[0] = job(&script, "success");
     config.residents[0].reconcile_argv[1] = "resident".to_owned();
     let mut store = Store::open(&database)?;
-    store.sync_config(&config, now + 10)?;
+    store.sync_config(&config, now + 16_000)?;
     let mut engine = Engine {
         config: &config,
         store: &mut store,
         state_dir: &state,
     };
     ensure!(matches!(
-        engine.run_job("periodic.example", None, now + 10)?,
+        engine.run_job("periodic.example", None, now + 16_000)?,
         RunResult::Succeeded
     ));
     ensure!(matches!(
@@ -546,6 +625,7 @@ fn stale_markers_cannot_overwrite_completed_job_or_resident() -> Result<()> {
     let attempt = match store.claim_job(
         &config,
         &job,
+        1,
         "request-complete",
         "attempt-complete",
         now,
@@ -729,6 +809,7 @@ fn stale_job_receipts_reconcile_when_disabled_or_removed() -> Result<()> {
         let attempt = match store.claim_job(
             &old_config,
             old_job,
+            1,
             "stale-request",
             "stale-attempt",
             now,
@@ -902,6 +983,7 @@ fn stale_unknown_resolution_only_unblocks_new_generation() -> Result<()> {
     let job_attempt = match store.claim_job(
         &old_config,
         &job,
+        1,
         "old-job-request",
         "old-job-attempt",
         now,

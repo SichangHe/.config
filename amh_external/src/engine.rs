@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 
 use crate::{
     config::{Config, JobConfig, Presence, ResidentConfig},
@@ -31,6 +31,7 @@ pub struct Engine<'a> {
 pub enum RunResult {
     Succeeded,
     Failed,
+    NotDue,
     Busy,
     Unknown,
     AlreadySucceeded,
@@ -71,10 +72,10 @@ impl<'a> Engine<'a> {
     }
 
     pub fn run_due(&mut self, now_ms: i64) -> Result<Vec<(String, RunResult)>> {
-        let ids = self.store.due_job_ids(now_ms)?;
-        ids.into_iter()
-            .map(|id| {
-                let result = self.run_job(&id, None, now_ms)?;
+        let jobs = self.store.due_jobs(now_ms)?;
+        jobs.into_iter()
+            .map(|(id, due_generation)| {
+                let result = self.run_job(&id, Some(due_generation), now_ms)?;
                 Ok((id, result))
             })
             .collect()
@@ -91,23 +92,11 @@ impl<'a> Engine<'a> {
             return Ok(recovered);
         }
         let status = self.store.job(job_id)?;
-        if let Some(generation) = expected_due_generation {
-            ensure!(
-                status.due_generation == generation,
-                "job `{job_id}` due generation changed from {generation} to {}",
-                status.due_generation
-            );
-        }
-        if !status.enabled {
-            bail!("job `{job_id}` is disabled");
-        }
-        if !self.store.dependencies_ready(&job)? {
-            return Ok(RunResult::DependenciesPending);
-        }
+        let due_generation = expected_due_generation.unwrap_or(status.due_generation);
         let request_id = stable_id(&[
             "job-request-v1",
             &job.id,
-            &status.due_generation.to_string(),
+            &due_generation.to_string(),
             &self.config.generation.to_string(),
         ]);
         let attempt_id = stable_id(&[
@@ -121,16 +110,19 @@ impl<'a> Engine<'a> {
         match self.store.claim_job(
             self.config,
             &job,
+            due_generation,
             &request_id,
             &attempt_id,
             now_ms,
             deadline_ms,
         )? {
             Claim::Started(attempt) => self.execute_job(&job, &attempt),
+            Claim::NotDue => Ok(RunResult::NotDue),
             Claim::Busy => Ok(RunResult::Busy),
             Claim::Unknown => Ok(RunResult::Unknown),
             Claim::AlreadySucceeded => Ok(RunResult::AlreadySucceeded),
             Claim::RetryExhausted => Ok(RunResult::RetryExhausted),
+            Claim::DependenciesPending => Ok(RunResult::DependenciesPending),
         }
     }
 
