@@ -38,22 +38,23 @@ JOURNAL_SCHEMA = "omo-source1376-pending-marker-journal/v1"
 RECEIPT_SCHEMA = "omo-source1376-pending-marker-disposition/v1"
 ENVELOPE_SCHEMA = "omo-source1376-supplemental-custody/v1"
 REVIEW_SCOPE = (
-    "one root-wide Source-1376 supplement binding the exact current continuation of the sole historical inventory addition and two "
-    "report-only pending-marker dispositions, each committed immediately before its standard queue transfer, with row 09 sharing the "
-    "frozen review lock acquisition"
+    "one root-wide Source-1376 supplement binding the exact current canonical continuation of the historical inventory additions, full "
+    "custody records for every current addition, and two report-only pending-marker dispositions, each committed immediately before its "
+    "standard queue transfer, with row 09 sharing the frozen review lock acquisition"
 )
+# 🧑 “tell those agents to document anything worth keeping long-term, move out their pending task items, then close them all”
 PURPOSE = (
-    "Preserve the sole unrelated post-base Markdown member at its exact current bytes without rewriting its historical binding. Preserve "
-    "four exact agent-origin report payloads and pointers while consuming only their routing markers, because every actionable blocker is "
-    "already represented in the source's exact pending_task_items queue; then bind each deterministic postimage to the unchanged "
-    "Source-1376 executor immediately before that row's standard transfer."
+    "Preserve every unrelated post-base Markdown member at its exact current bytes without rewriting the historical binding, including "
+    "its full text, queue, blocker, and ownership metadata. Preserve four exact agent-origin report payloads and pointers while consuming "
+    "only their routing markers, because every actionable blocker is already represented in the source's exact pending_task_items queue; "
+    "then bind each deterministic postimage to the unchanged Source-1376 executor immediately before that row's standard transfer."
 )
 EXECUTION_RULE = (
-    "Publish and approve this exact current receipt prefix, historical-to-current inventory continuation, root-wide Markdown snapshot, "
-    "report evidence, and deterministic row-09/24 postimages while all task locks remain held; durably journal and commit row 09's "
-    "postimage plus standard transfer before releasing that acquisition. Process row 24 only immediately before its scheduled transfer "
-    "under an equivalent root-wide lock set. Every later operation must revalidate this signed binding, approval, current continuation, "
-    "per-row disposition receipt, and the active row-06 inventory-extension hook."
+    "Publish and approve this exact current receipt prefix, canonical historical-to-current inventory continuation and custody records, "
+    "root-wide Markdown snapshot, report evidence, and deterministic row-09/24 postimages while all task locks remain held; durably "
+    "journal and commit row 09's postimage plus standard transfer before releasing that acquisition. Process row 24 only immediately "
+    "before its scheduled transfer under an equivalent root-wide lock set. Every later operation must revalidate this signed binding, "
+    "approval, current continuation, per-row disposition receipt, and the active row-06 inventory-extension hook."
 )
 BOUNDARIES = {
     "human_contact": "forbidden",
@@ -68,8 +69,9 @@ INITIAL_CLOSE_ROWS = ("06", "39")
 MARKER_ROWS = ("09", "24")
 INVENTORY_CONTINUATION_TASK = "mem1290_prereq.md"
 INVENTORY_CONTINUATION_RULE = (
-    "Preserve the sole post-base Markdown member in place and outside Source-1376 lifecycle mutation. The prior row-06/shared bindings "
-    "remain historical evidence; this signed supplement binds its current size and digest without changing either stale digest."
+    "Preserve every member of the exact canonical current post-base Markdown set in place and outside Source-1376 lifecycle mutation. "
+    "The prior row-06/shared bindings remain historical evidence; this signed supplement retains their exact singleton manifest while "
+    "binding every current member's full bytes, size, digest, queue, blocker, and ownership metadata without replacing a stale digest."
 )
 
 
@@ -162,25 +164,82 @@ Transfer = Callable[..., dict[str, object]]
 
 
 def validate_inventory_continuation(value: InventoryContinuation) -> None:
-    if len(value.historical) != 1 or len(value.current) != 1:
-        raise TaskFrontmatterError("Source-1376 inventory continuation must cover one exact added Markdown member.")
-    historical = value.historical[0]
-    current = value.current[0]
+    if len(value.historical) != 1 or not value.current:
+        raise TaskFrontmatterError("Source-1376 inventory continuation must retain its historical member and bind a current set.")
     keys = {"task", "sha256", "mode", "size"}
-    if (
-        set(historical) != keys
-        or set(current) != keys
-        or historical.get("task") != INVENTORY_CONTINUATION_TASK
-        or current.get("task") != INVENTORY_CONTINUATION_TASK
-        or historical.get("mode") != "0644"
-        or current.get("mode") != "0644"
-        or shutdown.SHA256_RE.fullmatch(str(historical.get("sha256", ""))) is None
-        or shutdown.SHA256_RE.fullmatch(str(current.get("sha256", ""))) is None
-        or not isinstance(historical.get("size"), int)
-        or not isinstance(current.get("size"), int)
-        or historical == current
-    ):
-        raise TaskFrontmatterError("Source-1376 inventory continuation changes more than the reviewed member's size and digest.")
+    manifests = (("historical", value.historical), ("current", value.current))
+    for label, entries in manifests:
+        tasks: list[str] = []
+        for entry in entries:
+            task = entry.get("task")
+            candidate = Path(task) if isinstance(task, str) else Path()
+            if (
+                set(entry) != keys
+                or not isinstance(task, str)
+                or not task
+                or candidate.is_absolute()
+                or candidate.suffix != ".md"
+                or candidate.as_posix() != task
+                or any(part in {".", ".."} for part in candidate.parts)
+                or entry.get("mode") != "0644"
+                or shutdown.SHA256_RE.fullmatch(str(entry.get("sha256", ""))) is None
+                or type(entry.get("size")) is not int
+                or cast(int, entry["size"]) < 0
+            ):
+                raise TaskFrontmatterError(f"Source-1376 {label} inventory continuation manifest is malformed.")
+            tasks.append(task)
+        if tasks != sorted(tasks) or len(tasks) != len(set(tasks)):
+            raise TaskFrontmatterError(f"Source-1376 {label} inventory continuation manifest is not canonical.")
+    historical_task = value.historical[0].get("task")
+    if historical_task != INVENTORY_CONTINUATION_TASK or historical_task not in {entry.get("task") for entry in value.current}:
+        raise TaskFrontmatterError("Source-1376 current inventory continuation removes or substitutes its historical member.")
+    if value.historical == value.current:
+        raise TaskFrontmatterError("Source-1376 inventory continuation does not record a current change.")
+
+
+def inventory_custody_record(manifest: dict[str, object], payload: bytes) -> dict[str, object]:
+    if manifest.get("sha256") != shutdown.sha256(payload) or manifest.get("size") != len(payload):
+        raise TaskFrontmatterError("Source-1376 current inventory custody bytes do not match their manifest.")
+    text = payload.decode("utf-8")
+    metadata = shutdown.require_v1_metadata(text)
+    return {
+        **manifest,
+        "full_text": text,
+        "status": metadata.status,
+        "blocked_on": metadata.blocked_on,
+        "target": metadata.runat,
+        "manager_target": metadata.managerat,
+        "is_manager": metadata.is_manager,
+        "pending_items": list(metadata.pending_task_items),
+        "pending_items_count": len(metadata.pending_task_items),
+        "queue_sha256": shutdown.queue_sha256(metadata.pending_task_items),
+        "semantic_disposition": "Preserve this unrelated live task in place without queue, lifecycle, ownership, or byte mutation.",
+    }
+
+
+def current_inventory_custody_records(
+    execution: shutdown.Args,
+    continuation: InventoryContinuation,
+    snapshots: dict[Path, tuple[os.stat_result, bytes]],
+) -> list[dict[str, object]]:
+    records: list[dict[str, object]] = []
+    for manifest in continuation.current:
+        path = (execution.root / str(manifest["task"])).resolve()
+        snapshot = snapshots.get(path)
+        if snapshot is None or shutdown.snapshot_manifest_entry(execution.root, path, *snapshot) != manifest:
+            raise TaskFrontmatterError("Source-1376 current inventory custody snapshot changed.")
+        records.append(inventory_custody_record(manifest, snapshot[1]))
+    return records
+
+
+def validate_inventory_custody_records(value: object, continuation: InventoryContinuation) -> None:
+    if not isinstance(value, list) or len(value) != len(continuation.current) or any(not isinstance(record, dict) for record in value):
+        raise TaskFrontmatterError("Source-1376 current inventory custody records are malformed.")
+    for manifest, record in zip(continuation.current, value, strict=True):
+        assert isinstance(record, dict)
+        full_text = record.get("full_text")
+        if not isinstance(full_text, str) or record != inventory_custody_record(manifest, full_text.encode("utf-8")):
+            raise TaskFrontmatterError("Source-1376 current inventory custody record changed.")
 
 
 def current_inventory_continuation(args: Args) -> InventoryContinuation:
@@ -602,6 +661,7 @@ def build_binding(
         "prior_receipts": initial_receipt_manifest(execution, rows),
         "base_inventory_additions": continuation.historical,
         "current_inventory_additions": continuation.current,
+        "current_inventory_custody_records": current_inventory_custody_records(execution, continuation, snapshots),
         "inventory_continuation_rule": INVENTORY_CONTINUATION_RULE,
         "implementation": helper,
         "review_gate": review_gate(args, challenge),
@@ -830,6 +890,7 @@ def validate_binding_static(
             "prior_receipts",
             "base_inventory_additions",
             "current_inventory_additions",
+            "current_inventory_custody_records",
             "inventory_continuation_rule",
             "implementation",
             "review_gate",
@@ -873,9 +934,11 @@ def validate_binding_static(
         {"markdown_inventory": binding.get("initial_markdown_inventory")},
         execution.root,
     )
-    continuation_path = (execution.root / INVENTORY_CONTINUATION_TASK).resolve()
-    if not initial_inventory or initial_inventory.get(continuation_path) != continuation.current[0]:
-        raise TaskFrontmatterError("Source-1376 pending-marker initial inventory does not bind its current continuation member.")
+    for entry in continuation.current:
+        continuation_path = (execution.root / str(entry["task"])).resolve()
+        if initial_inventory.get(continuation_path) != entry:
+            raise TaskFrontmatterError("Source-1376 pending-marker initial inventory does not bind every current continuation member.")
+    validate_inventory_custody_records(binding.get("current_inventory_custody_records"), continuation)
     values = disposition_map(binding)
     for spec in MARKER_SPECS:
         validate_disposition_static(execution, base_rows, planned_rows, spec, values[spec.row_id])

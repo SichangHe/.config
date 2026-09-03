@@ -63,11 +63,56 @@ def plan_row(row_id: str, task_ref: str, text: str) -> shutdown.PlanRow:
 def inventory_continuation() -> marker.InventoryContinuation:
     return marker.InventoryContinuation(
         [{"task": marker.INVENTORY_CONTINUATION_TASK, "sha256": "1" * 64, "mode": "0644", "size": 100}],
-        [{"task": marker.INVENTORY_CONTINUATION_TASK, "sha256": "2" * 64, "mode": "0644", "size": 200}],
+        [
+            {"task": "mem1290_prepacket.md", "sha256": "2" * 64, "mode": "0644", "size": 150},
+            {"task": marker.INVENTORY_CONTINUATION_TASK, "sha256": "3" * 64, "mode": "0644", "size": 200},
+        ],
     )
 
 
 class Source1376PendingMarkerTests(unittest.TestCase):
+    def test_inventory_continuation_requires_canonical_superset(self) -> None:
+        continuation = inventory_continuation()
+        marker.validate_inventory_continuation(continuation)
+        invalid = (
+            marker.InventoryContinuation(continuation.historical, continuation.current[:1]),
+            marker.InventoryContinuation(continuation.historical, list(reversed(continuation.current))),
+            marker.InventoryContinuation(continuation.historical, [continuation.current[0], continuation.current[0], continuation.current[1]]),
+            marker.InventoryContinuation(
+                continuation.historical,
+                [continuation.current[0], {**continuation.current[1], "mode": "0640"}],
+            ),
+            marker.InventoryContinuation(
+                continuation.historical,
+                [continuation.current[0], {**continuation.current[1], "task": "../mem1290_prereq.md"}],
+            ),
+        )
+        for candidate in invalid:
+            with self.subTest(candidate=candidate), self.assertRaises(TaskFrontmatterError):
+                marker.validate_inventory_continuation(candidate)
+
+    def test_inventory_custody_records_preserve_full_queue_blocker_and_ownership(self) -> None:
+        texts = (
+            "---\nversion: v1.0.0\nstatus: blocked\nblocked_on: exact packet blocker\nrunat: vldr:10\ntool: codex\nmanagerat: vldr:0\nis_manager: false\npending_task_items:\n  - packet item\n---\npacket evidence\n",
+            "---\nversion: v1.0.0\nstatus: long_running\nblocked_on: exact prerequisite blocker\nrunat: vldr:9\ntool: codex\nmanagerat: vldr:0\nis_manager: false\npending_task_items:\n  - first prerequisite\n  - second prerequisite\n---\nprerequisite evidence\n",
+        )
+        manifests = [
+            {"task": task, "sha256": hashlib.sha256(text.encode()).hexdigest(), "mode": "0644", "size": len(text.encode())}
+            for task, text in zip(("mem1290_prepacket.md", marker.INVENTORY_CONTINUATION_TASK), texts, strict=True)
+        ]
+        continuation = marker.InventoryContinuation(
+            [{"task": marker.INVENTORY_CONTINUATION_TASK, "sha256": "1" * 64, "mode": "0644", "size": 100}],
+            manifests,
+        )
+        records = [marker.inventory_custody_record(manifest, text.encode()) for manifest, text in zip(manifests, texts, strict=True)]
+
+        marker.validate_inventory_continuation(continuation)
+        marker.validate_inventory_custody_records(records, continuation)
+        self.assertEqual(list(texts), [record["full_text"] for record in records])
+        self.assertEqual([["packet item"], ["first prerequisite", "second prerequisite"]], [record["pending_items"] for record in records])
+        self.assertEqual(["exact packet blocker", "exact prerequisite blocker"], [record["blocked_on"] for record in records])
+        self.assertEqual(["vldr:10", "vldr:9"], [record["target"] for record in records])
+
     def test_inventory_continuation_preserves_historical_binding_and_rechecks_current(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -105,7 +150,7 @@ class Source1376PendingMarkerTests(unittest.TestCase):
         continuation = inventory_continuation()
         changed = marker.InventoryContinuation(
             continuation.historical,
-            [{"task": marker.INVENTORY_CONTINUATION_TASK, "sha256": "3" * 64, "mode": "0644", "size": 300}],
+            [continuation.current[0], {**continuation.current[1], "sha256": "4" * 64, "size": 300}],
         )
 
         with patch.object(row06, "base_prepared_binding_value", return_value=({}, changed.current)):
