@@ -6,10 +6,12 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import copy
 import os
 import secrets
 import sys
-from contextlib import ExitStack
+import threading
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -25,17 +27,26 @@ ROW_ID = "06"
 SURVIVING_ROW_ID = "05"
 FIRST_TRANSFER_ROW_ID = "01"
 TARGET = "agent_managers:14"
-BINDING_SCHEMA = "omo-source1376-row06-prepared-binding/v1"
-APPROVAL_SCHEMA = "omo-source1376-row06-review-approval/v1"
+BINDING_SCHEMA = "omo-source1376-row06-prepared-binding/v2"
+APPROVAL_SCHEMA = "omo-source1376-row06-review-approval/v2"
 DISPOSITION_SCHEMA = "omo-source1376-historical-shared-close/v2"
-REVIEW_SCOPE = "one reviewed Source-1376 row-06 historical shared-target disposition and its continuously locked metadata-close commit"
+REVIEW_SCOPE = "one reviewed Source-1376 row-06 historical shared-target disposition, exact post-first-transfer Markdown membership extension, and continuation through the unchanged signed executor"
 BINDING_PURPOSE = (
-    "Authorize only the deterministic row-06 missing-target metadata closure after the reviewed row-01 transfer, while preserving the exact row-05 queue as the sole active owner of agent_managers:14."
+    "Authorize only the deterministic row-06 missing-target metadata closure after the reviewed row-01 transfer, while preserving "
+    "the exact row-05 queue as the sole active owner of agent_managers:14, then continue the immutable Source-1376 plan through "
+    "the unchanged executor while accepting only the explicitly bound post-first-transfer inventory additions."
 )
 EXECUTION_RULE = (
     "Hold the root-membership, target, complete Markdown inventory, transaction, binding, approval, helper, and output locks; "
     "revalidate this exact reviewed snapshot; atomically prepare and consume the standard row-06 journal; then prove row 05 is "
-    "byte-identical and is the only active target owner before releasing any lock."
+    "byte-identical and is the only active target owner before releasing any lock. Any continuation must use the unchanged signed "
+    "executor and may extend the old prepared-binding membership only by the exact immutable additions recorded here; removal, "
+    "substitution, addition, or byte drift of those added records aborts."
+)
+CONTINUATION_POLICY = (
+    "Run only the base prepared binding's unchanged implementation. Revalidate the original signed document against its original "
+    "inventory plus base_inventory_additions, require every base member to remain present, and require the added members to stay "
+    "byte-, mode-, size-, path-, and membership-identical on every binding read."
 )
 DISPOSITION_REASON = (
     "The immutable Source-1376 plan requires metadata-close row 06 without tmux while preserving row 05, then proving row 05 is the sole active owner before its queue transfer and closure."
@@ -49,6 +60,7 @@ class Row06Args:
     prepared_binding_sha256: str
     review_approval: Path
     reviewed_handoff: bool
+    continue_execution: bool = False
 
 
 @dataclass(frozen=True)
@@ -58,6 +70,69 @@ class LockedPhase:
     transfer_payload: bytes
     journal: tuple[dict[str, object], bytes] | None
     close_receipt: tuple[dict[str, object], bytes] | None
+
+
+def base_prepared_binding_value(
+    execution: shutdown.Args,
+    expected_additions: list[dict[str, object]] | None = None,
+) -> tuple[dict[str, object], list[dict[str, object]]]:
+    """Validate the old binding without rewriting it, allowing only exact added inventory members."""
+
+    path = execution.prepared_binding
+    if path is None or execution.prepare_binding or execution.reviewed_handoff:
+        raise TaskFrontmatterError("row-06 inventory extension requires the reviewed base prepared binding.")
+    if shutdown.SHA256_RE.fullmatch(execution.prepared_binding_sha256) is None:
+        raise TaskFrontmatterError("row-06 inventory extension lacks the reviewed base binding digest.")
+    value, payload = shutdown.read_immutable_json(path)
+    if shutdown.sha256(payload) != execution.prepared_binding_sha256:
+        raise TaskFrontmatterError("row-06 inventory extension base binding digest changed.")
+    base_inventory = shutdown.prepared_binding_inventory(value, execution.root)
+    current_paths = shutdown.markdown_paths(execution.root)
+    if not set(base_inventory).issubset(current_paths):
+        raise TaskFrontmatterError("row-06 inventory extension cannot remove a base-bound Markdown path.")
+    additions = [shutdown.snapshot_manifest_entry(execution.root, candidate, *shutdown.task_snapshot(candidate)) for candidate in current_paths if candidate not in base_inventory]
+    if expected_additions is not None and additions != expected_additions:
+        raise TaskFrontmatterError("row-06 signed Markdown inventory additions changed.")
+    manifest = value.get("markdown_inventory")
+    if not isinstance(manifest, list):
+        raise TaskFrontmatterError("row-06 base prepared Markdown inventory is malformed.")
+    extended = copy.deepcopy(value)
+    extended["markdown_inventory"] = sorted((*manifest, *additions), key=lambda entry: str(entry.get("task", "")))
+    shutdown.validate_prepared_binding_document(execution, extended)
+    shutdown.validate_review_approval(
+        execution,
+        path,
+        execution.prepared_binding_sha256,
+        value,
+    )
+    return value, additions
+
+
+@contextmanager
+def prepared_binding_extension_scope(
+    execution: shutdown.Args,
+    expected_additions: list[dict[str, object]] | None = None,
+):
+    """Route main-helper binding reads through the exact reviewed inventory-extension rule."""
+
+    if threading.current_thread() is not threading.main_thread() or threading.active_count() != 1:
+        raise TaskFrontmatterError("row-06 inventory extension requires one single-threaded main execution.")
+    original = shutdown.prepared_binding_value
+    owner_thread = threading.get_ident()
+
+    def extended(candidate: shutdown.Args) -> dict[str, object] | None:
+        if threading.get_ident() != owner_thread or candidate is not execution:
+            raise TaskFrontmatterError("row-06 inventory extension escaped its exact execution context.")
+        return base_prepared_binding_value(candidate, expected_additions)[0]
+
+    shutdown.prepared_binding_value = extended
+    try:
+        yield
+    finally:
+        replaced = shutdown.prepared_binding_value is not extended
+        shutdown.prepared_binding_value = original
+        if replaced:
+            raise TaskFrontmatterError("row-06 inventory extension hook changed during execution.")
 
 
 def helper_identity() -> tuple[dict[str, object], bytes, os.stat_result]:
@@ -301,7 +376,8 @@ def build_binding(
     survivor_task = shutdown.plan_path(execution.root, survivor)
     todo = (execution.root / "TODO.md").resolve()
     helper, _helper_payload, _helper_state = helper_identity()
-    base_binding, base_binding_payload = shutdown.read_immutable_json(execution.prepared_binding)
+    base_binding, additions = base_prepared_binding_value(execution)
+    _base_binding_value, base_binding_payload = shutdown.read_immutable_json(execution.prepared_binding)
     _base_approval, base_approval_payload = shutdown.validate_review_approval(
         execution,
         execution.prepared_binding,
@@ -328,7 +404,12 @@ def build_binding(
                 "sha256": shutdown.sha256(base_approval_payload),
             },
         },
+        "base_inventory_additions": additions,
         "implementation": helper,
+        "continuation": {
+            "executor": base_binding["implementation"],
+            "inventory_policy": CONTINUATION_POLICY,
+        },
         "review_gate": review_gate(args, challenge),
         "transaction": {
             "phase": "exactly-row-01-transferred-no-closure",
@@ -377,13 +458,20 @@ def validate_binding_static(
     execution = args.execution
     base = binding.get("base")
     implementation = binding.get("implementation")
+    continuation = binding.get("continuation")
     gate = binding.get("review_gate")
     transaction = binding.get("transaction")
     protected = binding.get("protected")
     boundaries = binding.get("boundaries")
+    additions = binding.get("base_inventory_additions")
     if execution.prepared_binding is None or execution.review_approval is None:
         raise TaskFrontmatterError("row-06 disposition lacks its reviewed base binding.")
-    base_binding, base_binding_payload = shutdown.read_immutable_json(execution.prepared_binding)
+    if not isinstance(additions, list) or any(not isinstance(entry, dict) for entry in additions):
+        raise TaskFrontmatterError("row-06 prepared inventory additions are malformed.")
+    base_binding, actual_additions = base_prepared_binding_value(execution, additions)
+    if actual_additions != additions:
+        raise TaskFrontmatterError("row-06 prepared inventory additions do not rederive.")
+    _base_binding_value, base_binding_payload = shutdown.read_immutable_json(execution.prepared_binding)
     _base_approval, base_approval_payload = shutdown.validate_review_approval(
         execution,
         execution.prepared_binding,
@@ -415,7 +503,9 @@ def validate_binding_static(
             "purpose",
             "root",
             "base",
+            "base_inventory_additions",
             "implementation",
+            "continuation",
             "review_gate",
             "transaction",
             "markdown_inventory",
@@ -430,6 +520,11 @@ def validate_binding_static(
         or binding.get("root") != str(execution.root)
         or base != expected_base
         or implementation != helper
+        or continuation
+        != {
+            "executor": base_binding["implementation"],
+            "inventory_policy": CONTINUATION_POLICY,
+        }
         or not isinstance(gate, dict)
         or gate != review_gate(args, str(gate.get("challenge", "")))
         or not isinstance(transaction, dict)
@@ -477,7 +572,14 @@ def validate_binding_static(
         datetime.fromisoformat(str(binding["created_at"]))
     except ValueError as exc:
         raise TaskFrontmatterError("Source-1376 row-06 prepared timestamp is invalid.") from exc
-    return shutdown.prepared_binding_inventory(binding, execution.root)
+    inventory = shutdown.prepared_binding_inventory(binding, execution.root)
+    base_inventory = shutdown.prepared_binding_inventory(base_binding, execution.root)
+    if not set(base_inventory).issubset(inventory):
+        raise TaskFrontmatterError("row-06 prepared inventory removed a base-bound path.")
+    bound_additions = [inventory[path] for path in sorted(set(inventory) - set(base_inventory))]
+    if bound_additions != additions:
+        raise TaskFrontmatterError("row-06 prepared full inventory does not match its explicit additions.")
+    return inventory
 
 
 def validate_binding_phase(
@@ -829,7 +931,7 @@ def execute_locked(
     )
 
 
-def apply(args: Row06Args) -> Path:
+def apply_with_inventory_extension(args: Row06Args) -> Path:
     execution = args.execution
     if execution.prepare_binding or execution.reviewed_handoff or execution.prepared_binding is None or execution.review_approval is None:
         raise TaskFrontmatterError("row-06 disposition requires the already reviewed Source-1376 execution binding.")
@@ -866,9 +968,31 @@ def apply(args: Row06Args) -> Path:
             return execute_locked(args, rows, initial_paths)
 
 
+def apply(args: Row06Args) -> Path:
+    with prepared_binding_extension_scope(args.execution):
+        return apply_with_inventory_extension(args)
+
+
+def continue_source1376(args: Row06Args) -> None:
+    binding, payload = shutdown.read_immutable_json(args.prepared_binding)
+    binding_digest = shutdown.sha256(payload)
+    if args.prepared_binding_sha256 and binding_digest != args.prepared_binding_sha256:
+        raise TaskFrontmatterError("row-06 continuation binding digest changed.")
+    validate_review_approval(args, binding, binding_digest)
+    additions = binding.get("base_inventory_additions")
+    if not isinstance(additions, list) or any(not isinstance(entry, dict) for entry in additions):
+        raise TaskFrontmatterError("row-06 continuation inventory additions are malformed.")
+    with prepared_binding_extension_scope(args.execution, additions):
+        rows = shutdown.effective_execution_rows(args.execution)
+        validate_binding_static(args, rows, binding)
+        shutdown.apply(args.execution)
+
+
 def run(args: Row06Args) -> int:
     try:
         receipt = apply(args)
+        if args.continue_execution:
+            continue_source1376(args)
     except (OSError, TaskFrontmatterError, RuntimeError, ValueError) as exc:
         print(f"omo_source1376_row06_prepare.py: {exc}", file=sys.stderr)
         return 2
@@ -882,6 +1006,7 @@ def parse_args(argv: list[str]) -> Row06Args:
     _ = supplemental.add_argument("--row06-prepared-binding-sha256", default="")
     _ = supplemental.add_argument("--row06-review-approval-output", type=Path, required=True)
     _ = supplemental.add_argument("--row06-reviewed-handoff", action="store_true")
+    _ = supplemental.add_argument("--row06-continue-execution", action="store_true")
     parsed, remaining = supplemental.parse_known_args(argv)
     execution = shutdown.parse_args(remaining)
     binding = parsed.row06_prepared_binding
@@ -921,6 +1046,7 @@ def parse_args(argv: list[str]) -> Row06Args:
         str(parsed.row06_prepared_binding_sha256),
         approval,
         bool(parsed.row06_reviewed_handoff),
+        bool(parsed.row06_continue_execution),
     )
 
 

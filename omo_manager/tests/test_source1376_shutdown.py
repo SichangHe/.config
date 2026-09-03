@@ -841,6 +841,174 @@ class Source1376ShutdownTests(unittest.TestCase):
         publish.assert_not_called()
         approve.assert_called_once_with(args, binding, binding_digest)
 
+    def test_row06_inventory_extension_binds_only_exact_added_markdown(self) -> None:
+        base_task = self.root / "base.md"
+        added_task = self.root / "added.md"
+        base_task.write_text("base\n", encoding="utf-8")
+        base_state, base_payload = shutdown.task_snapshot(base_task)
+        base_document = {
+            "markdown_inventory": [
+                shutdown.snapshot_manifest_entry(self.root, base_task, base_state, base_payload),
+            ]
+        }
+        base_payload_json = shutdown.canonical_json(base_document)
+        self.prepared.write_bytes(base_payload_json)
+        self.prepared.chmod(0o444)
+        added_task.write_text("added\n", encoding="utf-8")
+        execution = shutdown.replace(
+            self.prepared_args(hashlib.sha256(base_payload_json).hexdigest(), prepare=False),
+            review_approval=self.approval,
+        )
+
+        with (
+            patch.object(shutdown, "validate_prepared_binding_document"),
+            patch.object(shutdown, "validate_review_approval"),
+        ):
+            value, additions = row06_prepare.base_prepared_binding_value(execution)
+
+        self.assertEqual(base_document, value)
+        self.assertEqual(["added.md"], [entry["task"] for entry in additions])
+        added_task.write_text("added drift\n", encoding="utf-8")
+        with (
+            patch.object(shutdown, "validate_prepared_binding_document"),
+            patch.object(shutdown, "validate_review_approval"),
+            self.assertRaisesRegex(shutdown.TaskFrontmatterError, "signed Markdown inventory additions changed"),
+        ):
+            row06_prepare.base_prepared_binding_value(execution, additions)
+
+    def test_row06_inventory_extension_scope_is_exact_and_restored(self) -> None:
+        execution = self.prepared_args("a" * 64, prepare=False)
+        other_execution = shutdown.replace(execution)
+        original = shutdown.prepared_binding_value
+        base = {"schema": "base"}
+
+        with patch.object(row06_prepare, "base_prepared_binding_value", return_value=(base, [])) as load:
+            with row06_prepare.prepared_binding_extension_scope(execution, []):
+                self.assertEqual(base, shutdown.prepared_binding_value(execution))
+                with self.assertRaisesRegex(shutdown.TaskFrontmatterError, "escaped its exact execution context"):
+                    shutdown.prepared_binding_value(other_execution)
+
+        self.assertIs(original, shutdown.prepared_binding_value)
+        load.assert_called_once_with(execution, [])
+
+    def test_row06_continuation_uses_bound_additions_and_restores_adapter(self) -> None:
+        binding_path = self.root.parent / f"{self.root.name}-row06-continuation.json"
+        approval_path = self.root.parent / f"{self.root.name}-row06-continuation-approval.json"
+        self.addCleanup(binding_path.unlink, missing_ok=True)
+        self.addCleanup(approval_path.unlink, missing_ok=True)
+        additions = [{"task": "added.md", "sha256": "a" * 64, "mode": "0644", "size": 1}]
+        binding = {"base_inventory_additions": additions}
+        binding_payload = shutdown.canonical_json(binding)
+        binding_path.write_bytes(binding_payload)
+        binding_path.chmod(0o444)
+        execution = self.prepared_args("a" * 64, prepare=False)
+        args = row06_prepare.Row06Args(
+            execution,
+            binding_path,
+            hashlib.sha256(binding_payload).hexdigest(),
+            approval_path,
+            False,
+            True,
+        )
+        original = shutdown.prepared_binding_value
+        base = {"schema": "base"}
+        observed: list[dict[str, object] | None] = []
+
+        def effective(candidate: shutdown.Args) -> dict[str, shutdown.PlanRow]:
+            observed.append(shutdown.prepared_binding_value(candidate))
+            return {}
+
+        def execute(candidate: shutdown.Args) -> None:
+            observed.append(shutdown.prepared_binding_value(candidate))
+
+        with (
+            patch.object(row06_prepare, "validate_review_approval"),
+            patch.object(row06_prepare, "base_prepared_binding_value", return_value=(base, additions)) as load,
+            patch.object(shutdown, "effective_execution_rows", side_effect=effective),
+            patch.object(row06_prepare, "validate_binding_static", return_value={}),
+            patch.object(shutdown, "apply", side_effect=execute) as apply,
+        ):
+            row06_prepare.continue_source1376(args)
+
+        self.assertEqual([base, base], observed)
+        self.assertEqual([(execution, additions), (execution, additions)], [entry.args for entry in load.call_args_list])
+        apply.assert_called_once_with(execution)
+        self.assertIs(original, shutdown.prepared_binding_value)
+
+    def test_row06_continuation_rejects_added_inventory_drift_and_restores_adapter(self) -> None:
+        binding_path = self.root.parent / f"{self.root.name}-row06-drift.json"
+        approval_path = self.root.parent / f"{self.root.name}-row06-drift-approval.json"
+        self.addCleanup(binding_path.unlink, missing_ok=True)
+        self.addCleanup(approval_path.unlink, missing_ok=True)
+        additions = [{"task": "added.md", "sha256": "a" * 64, "mode": "0644", "size": 1}]
+        binding = {"base_inventory_additions": additions}
+        binding_payload = shutdown.canonical_json(binding)
+        binding_path.write_bytes(binding_payload)
+        binding_path.chmod(0o444)
+        execution = self.prepared_args("a" * 64, prepare=False)
+        args = row06_prepare.Row06Args(
+            execution,
+            binding_path,
+            hashlib.sha256(binding_payload).hexdigest(),
+            approval_path,
+            False,
+            True,
+        )
+        original = shutdown.prepared_binding_value
+
+        def effective(candidate: shutdown.Args) -> dict[str, shutdown.PlanRow]:
+            _ = shutdown.prepared_binding_value(candidate)
+            return {}
+
+        with (
+            patch.object(row06_prepare, "validate_review_approval"),
+            patch.object(
+                row06_prepare,
+                "base_prepared_binding_value",
+                side_effect=shutdown.TaskFrontmatterError("row-06 signed Markdown inventory additions changed."),
+            ),
+            patch.object(shutdown, "effective_execution_rows", side_effect=effective),
+            patch.object(row06_prepare, "validate_binding_static", return_value={}),
+            patch.object(shutdown, "apply") as apply,
+            self.assertRaisesRegex(shutdown.TaskFrontmatterError, "signed Markdown inventory additions changed"),
+        ):
+            row06_prepare.continue_source1376(args)
+
+        apply.assert_not_called()
+        self.assertIs(original, shutdown.prepared_binding_value)
+
+    def test_row06_continuation_restores_adapter_when_executor_fails(self) -> None:
+        binding_path = self.root.parent / f"{self.root.name}-row06-error.json"
+        approval_path = self.root.parent / f"{self.root.name}-row06-error-approval.json"
+        self.addCleanup(binding_path.unlink, missing_ok=True)
+        self.addCleanup(approval_path.unlink, missing_ok=True)
+        binding = {"base_inventory_additions": []}
+        binding_payload = shutdown.canonical_json(binding)
+        binding_path.write_bytes(binding_payload)
+        binding_path.chmod(0o444)
+        execution = self.prepared_args("a" * 64, prepare=False)
+        args = row06_prepare.Row06Args(
+            execution,
+            binding_path,
+            hashlib.sha256(binding_payload).hexdigest(),
+            approval_path,
+            False,
+            True,
+        )
+        original = shutdown.prepared_binding_value
+
+        with (
+            patch.object(row06_prepare, "validate_review_approval"),
+            patch.object(row06_prepare, "base_prepared_binding_value", return_value=({"schema": "base"}, [])),
+            patch.object(shutdown, "effective_execution_rows", return_value={}),
+            patch.object(row06_prepare, "validate_binding_static", return_value={}),
+            patch.object(shutdown, "apply", side_effect=shutdown.TaskFrontmatterError("executor failed")),
+            self.assertRaisesRegex(shutdown.TaskFrontmatterError, "executor failed"),
+        ):
+            row06_prepare.continue_source1376(args)
+
+        self.assertIs(original, shutdown.prepared_binding_value)
+
     def test_row06_signed_binding_rejects_post_approval_drift_without_closure_mutation(self) -> None:
         survivor_text = task_text("agent_managers:14", ("preserve exact queue",))
         row_text = task_text("agent_managers:14")
@@ -882,11 +1050,21 @@ class Source1376ShutdownTests(unittest.TestCase):
         )
         public_payload = public_key.read_bytes()
         public_digest = hashlib.sha256(public_payload).hexdigest()
+        base_stub = {
+            "implementation": {
+                "path": str(Path(shutdown.__file__).resolve()),
+                "mode": "0755",
+                "size": 1,
+                "sha256": "d" * 64,
+            },
+            "markdown_inventory": [shutdown.snapshot_manifest_entry(self.root, path, *snapshots[path]) for path in initial_paths],
+        }
 
         with (
             patch.object(shutdown, "REVIEWER_PUBLIC_KEY_PEM", public_payload),
             patch.object(shutdown, "REVIEWER_PUBLIC_KEY_SHA256", public_digest),
             patch.object(shutdown, "validate_review_approval", return_value=({}, b"base-approval\n")),
+            patch.object(row06_prepare, "base_prepared_binding_value", return_value=(base_stub, [])),
         ):
             binding = row06_prepare.build_binding(initial_args, rows, phase, initial_paths, snapshots)
             binding_payload = row06_prepare.write_immutable_binding(binding_path, binding)
@@ -962,8 +1140,20 @@ class Source1376ShutdownTests(unittest.TestCase):
         phase = row06_prepare.LockedPhase("pristine", {"rows": ["01"]}, b"transfer\n", None, None)
         initial_paths = shutdown.markdown_paths(self.root)
         snapshots = {path: shutdown.task_snapshot(path) for path in initial_paths}
+        base_stub = {
+            "implementation": {
+                "path": str(Path(shutdown.__file__).resolve()),
+                "mode": "0755",
+                "size": 1,
+                "sha256": "d" * 64,
+            },
+            "markdown_inventory": [shutdown.snapshot_manifest_entry(self.root, path, *snapshots[path]) for path in initial_paths],
+        }
 
-        with patch.object(shutdown, "validate_review_approval", return_value=({}, b"base-approval\n")):
+        with (
+            patch.object(shutdown, "validate_review_approval", return_value=({}, b"base-approval\n")),
+            patch.object(row06_prepare, "base_prepared_binding_value", return_value=(base_stub, [])),
+        ):
             binding = row06_prepare.build_binding(initial_args, rows, phase, initial_paths, snapshots)
             binding_payload = row06_prepare.write_immutable_binding(binding_path, binding)
         binding_digest = hashlib.sha256(binding_payload).hexdigest()
@@ -995,6 +1185,7 @@ class Source1376ShutdownTests(unittest.TestCase):
             patch.object(shutdown, "validate_operation_bindings_locked"),
             patch.object(shutdown, "validate_review_approval", return_value=({}, b"base-approval\n")),
             patch.object(shutdown, "verify_review_signature"),
+            patch.object(row06_prepare, "base_prepared_binding_value", return_value=(base_stub, [])),
             patch.object(row06_prepare, "exact_transfer_receipt", return_value=({"rows": ["01"]}, b"transfer\n")),
             patch.object(row06_prepare, "validate_unclosed_rows"),
             patch.object(shutdown, "exact_pane_id", return_value=""),
@@ -1035,6 +1226,7 @@ class Source1376ShutdownTests(unittest.TestCase):
             patch.object(shutdown, "validate_operation_bindings_locked"),
             patch.object(shutdown, "validate_review_approval", return_value=({}, b"base-approval\n")),
             patch.object(shutdown, "verify_review_signature"),
+            patch.object(row06_prepare, "base_prepared_binding_value", return_value=(base_stub, [])),
             patch.object(row06_prepare, "exact_transfer_receipt", return_value=({"rows": ["01"]}, b"transfer\n")),
             patch.object(row06_prepare, "validate_unclosed_rows"),
             patch.object(shutdown, "exact_pane_id", return_value=""),
