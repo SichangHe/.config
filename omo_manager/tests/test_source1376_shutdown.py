@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
+from omo_manager import omo_source1376_row06_prepare as row06_prepare
 from omo_manager import omo_source1376_shutdown as shutdown
 from omo_manager.omo_agent_status import parse_task_metadata
 
@@ -661,6 +662,389 @@ class Source1376ShutdownTests(unittest.TestCase):
         self.assertFalse((self.receipts / "transfer-01.json").exists())
         self.assertEqual(source_text, source.read_text(encoding="utf-8"))
         self.assertEqual(destination_text, (self.root / shutdown.DESTINATION_REF).read_text(encoding="utf-8"))
+
+    def test_row06_reviewed_journal_is_consumed_atomically_and_preserves_shared_owner(self) -> None:
+        survivor_text = task_text("agent_managers:14", ("preserve exact queue",))
+        row_text = task_text("agent_managers:14")
+        survivor_path = self.root / "survivor.md"
+        row_path = self.root / "empty.md"
+        survivor_path.write_text(survivor_text, encoding="utf-8")
+        row_path.write_text(row_text, encoding="utf-8")
+        self.write_todo((("survivor.md", "agent_managers:14"), ("empty.md", "agent_managers:14")))
+        rows = {
+            "05": row("05", "survivor.md", survivor_text),
+            "06": row("06", "empty.md", row_text, transfer="-"),
+        }
+        args = self.prepared_args("a" * 64, prepare=False)
+        supplemental_args = row06_prepare.Row06Args(
+            args,
+            self.root.parent / f"{self.root.name}-row06-binding.json",
+            "b" * 64,
+            self.root.parent / f"{self.root.name}-row06-approval.json",
+            False,
+        )
+        self.addCleanup(supplemental_args.prepared_binding.unlink, missing_ok=True)
+        self.addCleanup(supplemental_args.review_approval.unlink, missing_ok=True)
+        binding = {
+            "implementation": {
+                "path": str(Path(row06_prepare.__file__).resolve()),
+                "mode": "0755",
+                "size": 1,
+                "sha256": "c" * 64,
+            },
+            "transaction": {
+                "row_05": {
+                    "task": "survivor.md",
+                    "sha256": digest(survivor_text),
+                    "queue_sha256": shutdown.queue_sha256(("preserve exact queue",)),
+                    "pending_items": ["preserve exact queue"],
+                },
+                "active_owners_before": ["survivor.md", "empty.md"],
+                "active_owner_after": "survivor.md",
+            },
+        }
+        approval_payload = b'{"reviewed":"row06"}\n'
+
+        with (
+            patch.object(shutdown, "validate_operation_bindings_locked"),
+            patch.object(shutdown, "validate_escrow_custody_locked"),
+            patch.object(shutdown, "ensure_manager_has_no_active_children"),
+            patch.object(shutdown, "exact_pane_id", return_value=""),
+        ):
+            journal_path, journal, journal_payload = row06_prepare.prepare_journal(
+                supplemental_args,
+                rows,
+                binding,
+                "b" * 64,
+                approval_payload,
+            )
+            self.assertEqual(row_text, row_path.read_text(encoding="utf-8"))
+            self.assertEqual(survivor_text, survivor_path.read_text(encoding="utf-8"))
+            receipt_path = row06_prepare.finish_and_verify(
+                supplemental_args,
+                rows,
+                binding,
+                "b" * 64,
+                approval_payload,
+                journal_path,
+                journal,
+                journal_payload,
+            )
+
+        row_metadata = parse_task_metadata(row_path.read_text(encoding="utf-8"), self.root)
+        survivor_metadata = parse_task_metadata(survivor_path.read_text(encoding="utf-8"), self.root)
+        assert row_metadata is not None
+        assert survivor_metadata is not None
+        self.assertEqual("done", row_metadata.status)
+        self.assertEqual((), row_metadata.pending_task_items)
+        self.assertEqual(("preserve exact queue",), survivor_metadata.pending_task_items)
+        self.assertFalse(journal_path.exists())
+        self.assertEqual(self.receipts / "close-06.json", receipt_path)
+        completed = json.loads(receipt_path.read_text(encoding="utf-8"))
+        disposition = completed["supplemental_disposition"]
+        self.assertEqual(row06_prepare.DISPOSITION_SCHEMA, disposition["schema"])
+        self.assertEqual("05", disposition["surviving_row"])
+        self.assertEqual(digest(survivor_text), disposition["surviving_sha256"])
+
+    def test_row06_handoff_revalidates_locked_phase_after_approval_before_commit(self) -> None:
+        survivor_text = task_text("agent_managers:14", ("preserve exact queue",))
+        row_text = task_text("agent_managers:14")
+        rows = {
+            "05": row("05", "survivor.md", survivor_text),
+            "06": row("06", "empty.md", row_text, transfer="-"),
+        }
+        args = row06_prepare.Row06Args(
+            self.prepared_args("a" * 64, prepare=False),
+            self.root.parent / f"{self.root.name}-row06-binding.json",
+            "",
+            self.root.parent / f"{self.root.name}-row06-approval.json",
+            True,
+        )
+        self.addCleanup(args.prepared_binding.unlink, missing_ok=True)
+        self.addCleanup(args.review_approval.unlink, missing_ok=True)
+        phase = row06_prepare.LockedPhase("pristine", {"rows": ["01"]}, b"transfer", None, None)
+        binding = {"implementation": {"sha256": "b" * 64}}
+        journal_path = self.receipts / ".close-06.journal.json"
+        receipt_path = self.receipts / "close-06.json"
+
+        with (
+            patch.object(shutdown, "validate_operation_bindings_locked"),
+            patch.object(shutdown, "markdown_paths", return_value=()),
+            patch.object(shutdown, "exact_pane_id", return_value=""),
+            patch.object(row06_prepare, "locked_phase", side_effect=(phase, phase)) as phase_check,
+            patch.object(row06_prepare, "build_binding", return_value=binding),
+            patch.object(row06_prepare, "write_immutable_binding", return_value=b"binding\n"),
+            patch.object(row06_prepare, "validate_binding_static", return_value={}),
+            patch.object(row06_prepare, "validate_binding_phase"),
+            patch.object(row06_prepare, "wait_for_review_approval", return_value=({}, b"approval\n")),
+            patch.object(
+                row06_prepare,
+                "prepare_journal",
+                return_value=(journal_path, {"receipt": {}}, b"journal\n"),
+            ),
+            patch.object(row06_prepare, "finish_and_verify", return_value=receipt_path) as finish,
+        ):
+            result = row06_prepare.execute_locked(args, rows, ())
+
+        self.assertEqual(receipt_path, result)
+        self.assertEqual(2, phase_check.call_count)
+        finish.assert_called_once()
+
+    def test_row06_handoff_resumes_digest_pinned_binding_before_approval(self) -> None:
+        survivor_text = task_text("agent_managers:14", ("preserve exact queue",))
+        row_text = task_text("agent_managers:14")
+        rows = {
+            "05": row("05", "survivor.md", survivor_text),
+            "06": row("06", "empty.md", row_text, transfer="-"),
+        }
+        binding_path = self.root.parent / f"{self.root.name}-row06-binding.json"
+        approval_path = self.root.parent / f"{self.root.name}-row06-approval.json"
+        self.addCleanup(binding_path.unlink, missing_ok=True)
+        self.addCleanup(approval_path.unlink, missing_ok=True)
+        binding = {"implementation": {"sha256": "b" * 64}}
+        binding_payload = shutdown.canonical_json(binding)
+        binding_path.write_bytes(binding_payload)
+        binding_path.chmod(0o444)
+        binding_digest = hashlib.sha256(binding_payload).hexdigest()
+        args = row06_prepare.Row06Args(
+            self.prepared_args("a" * 64, prepare=False),
+            binding_path,
+            binding_digest,
+            approval_path,
+            True,
+        )
+        phase = row06_prepare.LockedPhase("pristine", {"rows": ["01"]}, b"transfer", None, None)
+        journal_path = self.receipts / ".close-06.journal.json"
+        receipt_path = self.receipts / "close-06.json"
+
+        with (
+            patch.object(shutdown, "validate_operation_bindings_locked"),
+            patch.object(shutdown, "markdown_paths", return_value=()),
+            patch.object(shutdown, "exact_pane_id", return_value=""),
+            patch.object(row06_prepare, "locked_phase", side_effect=(phase, phase)),
+            patch.object(row06_prepare, "build_binding") as build,
+            patch.object(row06_prepare, "write_immutable_binding") as publish,
+            patch.object(row06_prepare, "validate_binding_static", return_value={}),
+            patch.object(row06_prepare, "validate_binding_phase"),
+            patch.object(row06_prepare, "wait_for_review_approval", return_value=({}, b"approval\n")) as approve,
+            patch.object(
+                row06_prepare,
+                "prepare_journal",
+                return_value=(journal_path, {"receipt": {}}, b"journal\n"),
+            ),
+            patch.object(row06_prepare, "finish_and_verify", return_value=receipt_path),
+        ):
+            result = row06_prepare.execute_locked(args, rows, ())
+
+        self.assertEqual(receipt_path, result)
+        build.assert_not_called()
+        publish.assert_not_called()
+        approve.assert_called_once_with(args, binding, binding_digest)
+
+    def test_row06_signed_binding_rejects_post_approval_drift_without_closure_mutation(self) -> None:
+        survivor_text = task_text("agent_managers:14", ("preserve exact queue",))
+        row_text = task_text("agent_managers:14")
+        survivor_path = self.root / "survivor.md"
+        row_path = self.root / "empty.md"
+        survivor_path.write_text(survivor_text, encoding="utf-8")
+        row_path.write_text(row_text, encoding="utf-8")
+        self.write_todo((("survivor.md", "agent_managers:14"), ("empty.md", "agent_managers:14")))
+        todo_path = self.root / "TODO.md"
+        todo_text = todo_path.read_text(encoding="utf-8")
+        rows = {
+            "05": row("05", "survivor.md", survivor_text),
+            "06": row("06", "empty.md", row_text, transfer="-"),
+        }
+        self.prepared.write_text("{}\n", encoding="utf-8")
+        self.prepared.chmod(0o444)
+        binding_path = self.root.parent / f"{self.root.name}-row06-binding.json"
+        approval_path = self.root.parent / f"{self.root.name}-row06-approval.json"
+        self.addCleanup(binding_path.unlink, missing_ok=True)
+        self.addCleanup(approval_path.unlink, missing_ok=True)
+        execution = self.prepared_args("a" * 64, prepare=False)
+        initial_args = row06_prepare.Row06Args(execution, binding_path, "", approval_path, True)
+        phase = row06_prepare.LockedPhase("pristine", {"rows": ["01"]}, b"transfer\n", None, None)
+        initial_paths = shutdown.markdown_paths(self.root)
+        snapshots = {path: shutdown.task_snapshot(path) for path in initial_paths}
+        private_key = self.root / "row06-reviewer-private.pem"
+        public_key = self.root / "row06-reviewer-public.pem"
+        message = self.root / "row06-review.json"
+        signature = self.root / "row06-review.sig"
+        subprocess.run(
+            ("/usr/bin/openssl", "genpkey", "-algorithm", "Ed25519", "-out", str(private_key)),
+            check=True,
+            capture_output=True,
+        )
+        subprocess.run(
+            ("/usr/bin/openssl", "pkey", "-in", str(private_key), "-pubout", "-out", str(public_key)),
+            check=True,
+            capture_output=True,
+        )
+        public_payload = public_key.read_bytes()
+        public_digest = hashlib.sha256(public_payload).hexdigest()
+
+        with (
+            patch.object(shutdown, "REVIEWER_PUBLIC_KEY_PEM", public_payload),
+            patch.object(shutdown, "REVIEWER_PUBLIC_KEY_SHA256", public_digest),
+            patch.object(shutdown, "validate_review_approval", return_value=({}, b"base-approval\n")),
+        ):
+            binding = row06_prepare.build_binding(initial_args, rows, phase, initial_paths, snapshots)
+            binding_payload = row06_prepare.write_immutable_binding(binding_path, binding)
+            binding_digest = hashlib.sha256(binding_payload).hexdigest()
+            execution_args = row06_prepare.Row06Args(execution, binding_path, binding_digest, approval_path, False)
+            unsigned = row06_prepare.approval_unsigned(execution_args, binding, binding_digest)
+            message.write_bytes(shutdown.canonical_json(unsigned))
+            subprocess.run(
+                (
+                    "/usr/bin/openssl",
+                    "pkeyutl",
+                    "-sign",
+                    "-inkey",
+                    str(private_key),
+                    "-rawin",
+                    "-in",
+                    str(message),
+                    "-out",
+                    str(signature),
+                ),
+                check=True,
+                capture_output=True,
+            )
+            shutdown.write_private_json(
+                approval_path,
+                {**unsigned, "signature": base64.b64encode(signature.read_bytes()).decode("ascii")},
+                final=True,
+            )
+            phase_calls = 0
+
+            def drift_after_approval(*_args: object) -> row06_prepare.LockedPhase:
+                nonlocal phase_calls
+                phase_calls += 1
+                if phase_calls == 2:
+                    survivor_path.write_text(survivor_text + "post-approval drift\n", encoding="utf-8")
+                return phase
+
+            with (
+                patch.object(shutdown, "validate_operation_bindings_locked"),
+                patch.object(row06_prepare, "locked_phase", side_effect=drift_after_approval),
+                self.assertRaisesRegex(shutdown.TaskFrontmatterError, "row 05 task bytes drifted|row-05 custody drifted"),
+            ):
+                row06_prepare.execute_locked(execution_args, rows, initial_paths)
+
+        self.assertEqual(2, phase_calls)
+        self.assertEqual(row_text, row_path.read_text(encoding="utf-8"))
+        self.assertEqual(todo_text, todo_path.read_text(encoding="utf-8"))
+        self.assertFalse((self.receipts / ".close-06.journal.json").exists())
+        self.assertFalse((self.receipts / "close-06.json").exists())
+
+    def test_row06_signed_recovery_rejects_tampered_journal_and_receipt_without_task_mutation(self) -> None:
+        survivor_text = task_text("agent_managers:14", ("preserve exact queue",))
+        row_text = task_text("agent_managers:14")
+        survivor_path = self.root / "survivor.md"
+        row_path = self.root / "empty.md"
+        survivor_path.write_text(survivor_text, encoding="utf-8")
+        row_path.write_text(row_text, encoding="utf-8")
+        self.write_todo((("survivor.md", "agent_managers:14"), ("empty.md", "agent_managers:14")))
+        todo_path = self.root / "TODO.md"
+        todo_text = todo_path.read_text(encoding="utf-8")
+        rows = {
+            "05": row("05", "survivor.md", survivor_text),
+            "06": row("06", "empty.md", row_text, transfer="-"),
+        }
+        self.prepared.write_text("{}\n", encoding="utf-8")
+        self.prepared.chmod(0o444)
+        binding_path = self.root.parent / f"{self.root.name}-row06-binding.json"
+        approval_path = self.root.parent / f"{self.root.name}-row06-approval.json"
+        self.addCleanup(binding_path.unlink, missing_ok=True)
+        self.addCleanup(approval_path.unlink, missing_ok=True)
+        execution = self.prepared_args("a" * 64, prepare=False)
+        initial_args = row06_prepare.Row06Args(execution, binding_path, "", approval_path, True)
+        phase = row06_prepare.LockedPhase("pristine", {"rows": ["01"]}, b"transfer\n", None, None)
+        initial_paths = shutdown.markdown_paths(self.root)
+        snapshots = {path: shutdown.task_snapshot(path) for path in initial_paths}
+
+        with patch.object(shutdown, "validate_review_approval", return_value=({}, b"base-approval\n")):
+            binding = row06_prepare.build_binding(initial_args, rows, phase, initial_paths, snapshots)
+            binding_payload = row06_prepare.write_immutable_binding(binding_path, binding)
+        binding_digest = hashlib.sha256(binding_payload).hexdigest()
+        execution_args = row06_prepare.Row06Args(execution, binding_path, binding_digest, approval_path, False)
+        unsigned = row06_prepare.approval_unsigned(execution_args, binding, binding_digest)
+        approval_payload = shutdown.write_private_json(
+            approval_path,
+            {**unsigned, "signature": base64.b64encode(bytes(64)).decode("ascii")},
+            final=True,
+        )
+        with (
+            patch.object(shutdown, "ensure_manager_has_no_active_children"),
+            patch.object(shutdown, "exact_pane_id", return_value=""),
+        ):
+            journal_path, journal, journal_payload = row06_prepare.prepare_journal(
+                execution_args,
+                rows,
+                binding,
+                binding_digest,
+                approval_payload,
+            )
+        loaded = shutdown.read_private_json(journal_path, required=True)
+        assert loaded is not None
+        tampered = json.loads(json.dumps(loaded[0]))
+        tampered["receipt"]["supplemental_disposition"]["reason"] = "tampered recovery provenance"
+        tampered_payload = shutdown.replace_private_json(journal_path, journal_payload, tampered, final=False)
+
+        with (
+            patch.object(shutdown, "validate_operation_bindings_locked"),
+            patch.object(shutdown, "validate_review_approval", return_value=({}, b"base-approval\n")),
+            patch.object(shutdown, "verify_review_signature"),
+            patch.object(row06_prepare, "exact_transfer_receipt", return_value=({"rows": ["01"]}, b"transfer\n")),
+            patch.object(row06_prepare, "validate_unclosed_rows"),
+            patch.object(shutdown, "exact_pane_id", return_value=""),
+            self.assertRaisesRegex(shutdown.TaskFrontmatterError, "supplemental disposition does not rederive"),
+        ):
+            row06_prepare.execute_locked(execution_args, rows, initial_paths)
+
+        self.assertEqual(row_text, row_path.read_text(encoding="utf-8"))
+        self.assertEqual(survivor_text, survivor_path.read_text(encoding="utf-8"))
+        self.assertEqual(todo_text, todo_path.read_text(encoding="utf-8"))
+        self.assertFalse((self.receipts / "close-06.json").exists())
+
+        restored_payload = shutdown.replace_private_json(journal_path, tampered_payload, journal, final=False)
+        with (
+            patch.object(shutdown, "validate_operation_bindings_locked"),
+            patch.object(shutdown, "validate_escrow_custody_locked"),
+            patch.object(shutdown, "exact_pane_id", return_value=""),
+        ):
+            receipt_path = row06_prepare.finish_and_verify(
+                execution_args,
+                rows,
+                binding,
+                binding_digest,
+                approval_payload,
+                journal_path,
+                journal,
+                restored_payload,
+            )
+        terminal_row = row_path.read_text(encoding="utf-8")
+        terminal_todo = todo_path.read_text(encoding="utf-8")
+        loaded_receipt = shutdown.read_private_json(receipt_path, required=True)
+        assert loaded_receipt is not None
+        tampered_receipt = json.loads(json.dumps(loaded_receipt[0]))
+        tampered_receipt["supplemental_disposition"]["reason"] = "tampered terminal provenance"
+        shutdown.replace_private_json(receipt_path, loaded_receipt[1], tampered_receipt, final=True)
+
+        with (
+            patch.object(shutdown, "validate_operation_bindings_locked"),
+            patch.object(shutdown, "validate_review_approval", return_value=({}, b"base-approval\n")),
+            patch.object(shutdown, "verify_review_signature"),
+            patch.object(row06_prepare, "exact_transfer_receipt", return_value=({"rows": ["01"]}, b"transfer\n")),
+            patch.object(row06_prepare, "validate_unclosed_rows"),
+            patch.object(shutdown, "exact_pane_id", return_value=""),
+            self.assertRaisesRegex(shutdown.TaskFrontmatterError, "supplemental disposition does not rederive"),
+        ):
+            row06_prepare.execute_locked(execution_args, rows, initial_paths)
+
+        self.assertEqual(terminal_row, row_path.read_text(encoding="utf-8"))
+        self.assertEqual(terminal_todo, todo_path.read_text(encoding="utf-8"))
+        self.assertEqual(survivor_text, survivor_path.read_text(encoding="utf-8"))
 
     def test_post_review_snapshot_drift_aborts_before_journal_or_receipt(self) -> None:
         source_text = task_text("agent_managers:1", ("move me",))
