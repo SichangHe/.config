@@ -37,17 +37,23 @@ APPROVAL_SCHEMA = "omo-source1376-pending-marker-review-approval/v1"
 JOURNAL_SCHEMA = "omo-source1376-pending-marker-journal/v1"
 RECEIPT_SCHEMA = "omo-source1376-pending-marker-disposition/v1"
 ENVELOPE_SCHEMA = "omo-source1376-supplemental-custody/v1"
-REVIEW_SCOPE = "two reviewed Source-1376 report-only pending-marker dispositions, each committed immediately before its standard queue transfer, with row 09 sharing the frozen review lock acquisition"
+REVIEW_SCOPE = (
+    "one root-wide Source-1376 supplement binding the exact current continuation of the sole historical inventory addition and two "
+    "report-only pending-marker dispositions, each committed immediately before its standard queue transfer, with row 09 sharing the "
+    "frozen review lock acquisition"
+)
 PURPOSE = (
-    "Preserve four exact agent-origin report payloads and pointers while consuming only their routing markers, because every actionable "
-    "blocker is already represented in the source's exact pending_task_items queue; then bind each deterministic postimage to the unchanged "
+    "Preserve the sole unrelated post-base Markdown member at its exact current bytes without rewriting its historical binding. Preserve "
+    "four exact agent-origin report payloads and pointers while consuming only their routing markers, because every actionable blocker is "
+    "already represented in the source's exact pending_task_items queue; then bind each deterministic postimage to the unchanged "
     "Source-1376 executor immediately before that row's standard transfer."
 )
 EXECUTION_RULE = (
-    "Publish and approve this exact current receipt prefix, root-wide Markdown snapshot, report evidence, and deterministic row-09/24 "
-    "postimages while all task locks remain held; durably journal and commit row 09's postimage plus standard transfer before releasing "
-    "that acquisition. Process row 24 only immediately before its scheduled transfer under an equivalent root-wide lock set. Every later "
-    "operation must revalidate this signed binding, approval, per-row disposition receipt, and the active row-06 inventory-extension hook."
+    "Publish and approve this exact current receipt prefix, historical-to-current inventory continuation, root-wide Markdown snapshot, "
+    "report evidence, and deterministic row-09/24 postimages while all task locks remain held; durably journal and commit row 09's "
+    "postimage plus standard transfer before releasing that acquisition. Process row 24 only immediately before its scheduled transfer "
+    "under an equivalent root-wide lock set. Every later operation must revalidate this signed binding, approval, current continuation, "
+    "per-row disposition receipt, and the active row-06 inventory-extension hook."
 )
 BOUNDARIES = {
     "human_contact": "forbidden",
@@ -60,6 +66,11 @@ BOUNDARIES = {
 INITIAL_TRANSFER_PREFIX = (("01",), ("02",), ("03",), ("04",), ("05",), ("07",))
 INITIAL_CLOSE_ROWS = ("06", "39")
 MARKER_ROWS = ("09", "24")
+INVENTORY_CONTINUATION_TASK = "mem1290_prereq.md"
+INVENTORY_CONTINUATION_RULE = (
+    "Preserve the sole post-base Markdown member in place and outside Source-1376 lifecycle mutation. The prior row-06/shared bindings "
+    "remain historical evidence; this signed supplement binds its current size and digest without changing either stale digest."
+)
 
 
 @dataclass(frozen=True)
@@ -141,7 +152,82 @@ class Args:
     envelope_output: Path
 
 
+@dataclass(frozen=True)
+class InventoryContinuation:
+    historical: list[dict[str, object]]
+    current: list[dict[str, object]]
+
+
 Transfer = Callable[..., dict[str, object]]
+
+
+def validate_inventory_continuation(value: InventoryContinuation) -> None:
+    if len(value.historical) != 1 or len(value.current) != 1:
+        raise TaskFrontmatterError("Source-1376 inventory continuation must cover one exact added Markdown member.")
+    historical = value.historical[0]
+    current = value.current[0]
+    keys = {"task", "sha256", "mode", "size"}
+    if (
+        set(historical) != keys
+        or set(current) != keys
+        or historical.get("task") != INVENTORY_CONTINUATION_TASK
+        or current.get("task") != INVENTORY_CONTINUATION_TASK
+        or historical.get("mode") != "0644"
+        or current.get("mode") != "0644"
+        or shutdown.SHA256_RE.fullmatch(str(historical.get("sha256", ""))) is None
+        or shutdown.SHA256_RE.fullmatch(str(current.get("sha256", ""))) is None
+        or not isinstance(historical.get("size"), int)
+        or not isinstance(current.get("size"), int)
+        or historical == current
+    ):
+        raise TaskFrontmatterError("Source-1376 inventory continuation changes more than the reviewed member's size and digest.")
+
+
+def current_inventory_continuation(args: Args) -> InventoryContinuation:
+    row06_binding, row06_payload = shutdown.read_immutable_json(args.shared.row06_binding)
+    if shutdown.sha256(row06_payload) != args.shared.row06_binding_sha256:
+        raise TaskFrontmatterError("Source-1376 row-06 binding changed before inventory continuation.")
+    historical = row06_binding.get("base_inventory_additions")
+    if not isinstance(historical, list) or any(not isinstance(entry, dict) for entry in historical):
+        raise TaskFrontmatterError("Source-1376 row-06 historical inventory additions are malformed.")
+    _base, current = row06.base_prepared_binding_value(args.shared.execution)
+    continuation = InventoryContinuation(copy.deepcopy(historical), copy.deepcopy(current))
+    validate_inventory_continuation(continuation)
+    return continuation
+
+
+@contextmanager
+def inventory_continuation_scope(args: Args, continuation: InventoryContinuation) -> Iterator[None]:
+    if threading.current_thread() is not threading.main_thread() or threading.active_count() != 1:
+        raise TaskFrontmatterError("Source-1376 inventory continuation requires one single-threaded main execution.")
+    validate_inventory_continuation(continuation)
+    original = row06.base_prepared_binding_value
+    owner_thread = threading.get_ident()
+
+    def continued(
+        candidate: shutdown.Args,
+        expected_additions: list[dict[str, object]] | None = None,
+    ) -> tuple[dict[str, object], list[dict[str, object]]]:
+        if threading.get_ident() != owner_thread or candidate is not args.shared.execution:
+            raise TaskFrontmatterError("Source-1376 inventory continuation escaped its exact execution context.")
+        base, live = original(candidate)
+        validate_inventory_continuation(InventoryContinuation(continuation.historical, live))
+        if live != continuation.current:
+            raise TaskFrontmatterError("Source-1376 current inventory continuation changed.")
+        if expected_additions is None:
+            return base, live
+        if expected_additions != continuation.historical:
+            raise TaskFrontmatterError("Source-1376 historical inventory continuation changed.")
+        return base, copy.deepcopy(continuation.historical)
+
+    row06.base_prepared_binding_value = continued
+    try:
+        yield
+    finally:
+        replaced = row06.base_prepared_binding_value is not continued
+        row06.base_prepared_binding_value = original
+        if replaced:
+            raise TaskFrontmatterError("Source-1376 inventory continuation hook changed during execution.")
 
 
 def marker_comment(row_id: str, marker: Marker) -> str:
@@ -493,7 +579,7 @@ def build_binding(
     snapshots: dict[Path, tuple[os.stat_result, bytes]],
     shared_binding_digest: str,
     shared_approval_payload: bytes,
-    additions: list[dict[str, object]],
+    continuation: InventoryContinuation,
 ) -> dict[str, object]:
     execution = args.shared.execution
     helper, _payload, _state = helper_identity()
@@ -514,7 +600,9 @@ def build_binding(
         },
         "prior_artifacts": shared_anchors(args),
         "prior_receipts": initial_receipt_manifest(execution, rows),
-        "base_inventory_additions": additions,
+        "base_inventory_additions": continuation.historical,
+        "current_inventory_additions": continuation.current,
+        "inventory_continuation_rule": INVENTORY_CONTINUATION_RULE,
         "implementation": helper,
         "review_gate": review_gate(args, challenge),
         "initial_markdown_inventory": [shutdown.snapshot_manifest_entry(execution.root, path, *snapshots[path]) for path in markdown],
@@ -705,6 +793,7 @@ def validate_binding_static(
     args: Args,
     binding: dict[str, object],
     base_rows: dict[str, shutdown.PlanRow],
+    continuation: InventoryContinuation,
 ) -> list[dict[str, object]]:
     execution = args.shared.execution
     helper, _payload, _state = helper_identity()
@@ -725,6 +814,7 @@ def validate_binding_static(
         args.shared.prepared_binding_sha256,
     )
     _ = loaded_shared
+    validate_inventory_continuation(continuation)
     expected_base["shared_review_approval_sha256"] = shutdown.sha256(shared_approval_payload)
     if shared_digest != args.shared.prepared_binding_sha256:
         raise TaskFrontmatterError("Source-1376 pending-marker shared binding digest changed.")
@@ -739,6 +829,8 @@ def validate_binding_static(
             "prior_artifacts",
             "prior_receipts",
             "base_inventory_additions",
+            "current_inventory_additions",
+            "inventory_continuation_rule",
             "implementation",
             "review_gate",
             "initial_markdown_inventory",
@@ -757,7 +849,10 @@ def validate_binding_static(
         or binding.get("root") != str(execution.root)
         or base != expected_base
         or binding.get("prior_artifacts") != shared_anchors(args)
-        or binding.get("base_inventory_additions") != additions
+        or additions != continuation.historical
+        or binding.get("base_inventory_additions") != continuation.historical
+        or binding.get("current_inventory_additions") != continuation.current
+        or binding.get("inventory_continuation_rule") != INVENTORY_CONTINUATION_RULE
         or binding.get("implementation") != helper
         or not isinstance(gate, dict)
         or gate != review_gate(args, str(gate.get("challenge", "")))
@@ -778,8 +873,9 @@ def validate_binding_static(
         {"markdown_inventory": binding.get("initial_markdown_inventory")},
         execution.root,
     )
-    if not initial_inventory:
-        raise TaskFrontmatterError("Source-1376 pending-marker initial inventory is empty.")
+    continuation_path = (execution.root / INVENTORY_CONTINUATION_TASK).resolve()
+    if not initial_inventory or initial_inventory.get(continuation_path) != continuation.current[0]:
+        raise TaskFrontmatterError("Source-1376 pending-marker initial inventory does not bind its current continuation member.")
     values = disposition_map(binding)
     for spec in MARKER_SPECS:
         validate_disposition_static(execution, base_rows, planned_rows, spec, values[spec.row_id])
@@ -795,6 +891,7 @@ def validate_binding_static(
 def load_binding(
     args: Args,
     base_rows: dict[str, shutdown.PlanRow],
+    continuation: InventoryContinuation,
     expected_digest: str = "",
 ) -> tuple[dict[str, object], str, bytes, list[dict[str, object]]]:
     binding, payload = shutdown.read_immutable_json(args.prepared_binding)
@@ -802,7 +899,7 @@ def load_binding(
     required = expected_digest or args.prepared_binding_sha256
     if shutdown.SHA256_RE.fullmatch(required) is None or digest != required:
         raise TaskFrontmatterError("Source-1376 pending-marker binding digest changed.")
-    additions = validate_binding_static(args, binding, base_rows)
+    additions = validate_binding_static(args, binding, base_rows, continuation)
     _approval, approval_payload = validate_review_approval(args, binding, digest)
     return binding, digest, approval_payload, additions
 
@@ -1031,6 +1128,7 @@ def prepared_binding_overlay_scope(
     binding: dict[str, object],
     binding_digest: str,
     approval_payload: bytes,
+    continuation: InventoryContinuation,
 ) -> Iterator[None]:
     execution = args.shared.execution
     if threading.current_thread() is not threading.main_thread() or threading.active_count() != 1:
@@ -1045,7 +1143,7 @@ def prepared_binding_overlay_scope(
         if base_value is None:
             raise TaskFrontmatterError("Source-1376 pending-marker overlay lost its base prepared binding.")
         base_rows = shutdown.prepared_binding_rows(base_value, shutdown.load_execution_rows(candidate.plan, candidate.binding))
-        checked_binding, checked_digest, checked_approval, _additions = load_binding(args, base_rows, binding_digest)
+        checked_binding, checked_digest, checked_approval, _additions = load_binding(args, base_rows, continuation, binding_digest)
         if checked_binding != binding or checked_digest != binding_digest or checked_approval != approval_payload:
             raise TaskFrontmatterError("Source-1376 pending-marker live authority changed.")
         active = marker_artifact_rows(args, binding_digest, approval_payload)
@@ -1423,7 +1521,7 @@ def commit_marker_with_locks(
     approval_payload: bytes,
     base_rows: dict[str, shutdown.PlanRow],
     rows: dict[str, shutdown.PlanRow],
-    additions: list[dict[str, object]],
+    continuation: InventoryContinuation,
     row_id: str,
     expected_destination_sha256: str,
     original_transfer: Transfer,
@@ -1452,15 +1550,15 @@ def commit_marker_with_locks(
                     raise TaskFrontmatterError("Source-1376 pending-marker Markdown membership changed under root locks.")
                 shutdown.validate_operation_bindings_locked(execution, rows)
                 validate_marker_chain(args, binding, binding_digest, approval_payload, rows)
-                checked, digest, checked_approval, checked_additions = load_binding(args, base_rows, binding_digest)
-                if checked != binding or digest != binding_digest or checked_approval != approval_payload or checked_additions != additions:
+                checked, digest, checked_approval, checked_additions = load_binding(args, base_rows, continuation, binding_digest)
+                if checked != binding or digest != binding_digest or checked_approval != approval_payload or checked_additions != continuation.historical:
                     raise TaskFrontmatterError("Source-1376 pending-marker live authority changed before marker commit.")
                 shared_binding, shared_digest, shared_approval, _inventory, shared_additions = shared.load_binding(
                     args.shared,
                     base_rows,
                     args.shared.prepared_binding_sha256,
                 )
-                if shared_additions != additions:
+                if shared_additions != continuation.historical:
                     raise TaskFrontmatterError("Source-1376 pending-marker shared inventory additions changed before marker commit.")
                 shared.validate_live_stage_authority(
                     args.shared,
@@ -1468,7 +1566,7 @@ def commit_marker_with_locks(
                     shared_binding,
                     shared_digest,
                     shared_approval,
-                    additions,
+                    continuation.historical,
                 )
                 prefix = transfer_prefix_before(rows, row_id)
                 standard = shutdown.read_private_json(marker_standard_receipt_path(execution, row_id))
@@ -1508,7 +1606,7 @@ def runtime_scope(
     binding_digest: str,
     approval_payload: bytes,
     base_rows: dict[str, shutdown.PlanRow],
-    additions: list[dict[str, object]],
+    continuation: InventoryContinuation,
 ) -> Iterator[None]:
     execution = args.shared.execution
     if threading.current_thread() is not threading.main_thread() or threading.active_count() != 1:
@@ -1523,7 +1621,7 @@ def runtime_scope(
         if threading.get_ident() != owner_thread or candidate is not execution:
             raise TaskFrontmatterError("Source-1376 pending-marker combined overlay escaped its exact execution context.")
         with original_row06_scope(candidate, additions):
-            with prepared_binding_overlay_scope(args, binding, binding_digest, approval_payload):
+            with prepared_binding_overlay_scope(args, binding, binding_digest, approval_payload, continuation):
                 yield
 
     def routed_transfer(
@@ -1555,7 +1653,7 @@ def runtime_scope(
             approval_payload,
             base_rows,
             rows,
-            additions,
+            continuation,
             row_ids[0],
             expected_destination_sha256,
             original_transfer,
@@ -1621,7 +1719,7 @@ def require_initial_inventory(
 def publish_and_transfer_first(
     args: Args,
     base_rows: dict[str, shutdown.PlanRow],
-    additions: list[dict[str, object]],
+    continuation: InventoryContinuation,
 ) -> tuple[dict[str, object], str, bytes]:
     execution = args.shared.execution
     if (
@@ -1640,7 +1738,7 @@ def publish_and_transfer_first(
             shared.SECOND_STAGE.target,
         }
     )
-    with row06.prepared_binding_extension_scope(execution, additions):
+    with row06.prepared_binding_extension_scope(execution, continuation.historical):
         shutdown.validate_initial_state(execution, base_rows)
         with shutdown.root_membership_lock(execution.root):
             with ExitStack() as target_locks:
@@ -1665,7 +1763,7 @@ def publish_and_transfer_first(
                         args.shared.prepared_binding_sha256,
                     )
                     _ = shared_binding
-                    if checked_additions != additions:
+                    if checked_additions != continuation.historical:
                         raise TaskFrontmatterError("Source-1376 pending-marker row-06 inventory additions changed.")
                     shared.validate_live_stage_authority(
                         args.shared,
@@ -1673,15 +1771,15 @@ def publish_and_transfer_first(
                         shared_binding,
                         shared_digest,
                         shared_approval,
-                        additions,
+                        continuation.historical,
                     )
-                    binding = build_binding(args, base_rows, markdown, snapshots, shared_digest, shared_approval, additions)
+                    binding = build_binding(args, base_rows, markdown, snapshots, shared_digest, shared_approval, continuation)
                     binding_payload = write_immutable(args.prepared_binding, binding, "pending-marker prepared binding")
                     binding_digest = shutdown.sha256(binding_payload)
-                    validate_binding_static(args, binding, base_rows)
+                    validate_binding_static(args, binding, base_rows, continuation)
                     require_initial_inventory(execution, binding, markdown)
                     _approval, approval_payload = wait_for_review_approval(args, binding, binding_digest)
-                    checked, digest, checked_approval, _checked_additions = load_binding(args, base_rows, binding_digest)
+                    checked, digest, checked_approval, _checked_additions = load_binding(args, base_rows, continuation, binding_digest)
                     if checked != binding or digest != binding_digest or checked_approval != approval_payload:
                         raise TaskFrontmatterError("Source-1376 pending-marker authority changed after locked review.")
                     require_initial_inventory(execution, binding, markdown)
@@ -1691,9 +1789,9 @@ def publish_and_transfer_first(
                         shared_binding,
                         shared_digest,
                         shared_approval,
-                        additions,
+                        continuation.historical,
                     )
-                    with prepared_binding_overlay_scope(args, binding, binding_digest, approval_payload):
+                    with prepared_binding_overlay_scope(args, binding, binding_digest, approval_payload, continuation):
                         rows = shutdown.effective_execution_rows(execution)
                         receipt = commit_marker_locked(
                             args,
@@ -1712,7 +1810,7 @@ def publish_and_transfer_first(
                     return binding, binding_digest, approval_payload
 
 
-def load_base_state(args: Args) -> tuple[dict[str, shutdown.PlanRow], list[dict[str, object]]]:
+def load_base_state(args: Args, continuation: InventoryContinuation) -> dict[str, shutdown.PlanRow]:
     execution = args.shared.execution
     with row06.prepared_binding_extension_scope(execution):
         rows = shutdown.effective_execution_rows(execution)
@@ -1721,7 +1819,9 @@ def load_base_state(args: Args) -> tuple[dict[str, shutdown.PlanRow], list[dict[
             rows,
             args.shared.prepared_binding_sha256,
         )
-        return rows, additions
+        if additions != continuation.historical:
+            raise TaskFrontmatterError("Source-1376 shared binding historical inventory additions changed.")
+        return rows
 
 
 def recover_marker_journals(
@@ -1730,12 +1830,12 @@ def recover_marker_journals(
     binding_digest: str,
     approval_payload: bytes,
     base_rows: dict[str, shutdown.PlanRow],
-    additions: list[dict[str, object]],
+    continuation: InventoryContinuation,
 ) -> None:
     execution = args.shared.execution
     original_transfer = shutdown.transfer_rows
-    with row06.prepared_binding_extension_scope(execution, additions):
-        with prepared_binding_overlay_scope(args, binding, binding_digest, approval_payload):
+    with row06.prepared_binding_extension_scope(execution, continuation.historical):
+        with prepared_binding_overlay_scope(args, binding, binding_digest, approval_payload, continuation):
             for row_id in MARKER_ROWS:
                 journal = shutdown.read_private_json(marker_journal_path(execution, row_id))
                 if journal is None:
@@ -1751,7 +1851,7 @@ def recover_marker_journals(
                     approval_payload,
                     base_rows,
                     rows,
-                    additions,
+                    continuation,
                     row_id,
                     expected_destination,
                     original_transfer,
@@ -1773,11 +1873,11 @@ def build_envelope(
     binding: dict[str, object],
     binding_digest: str,
     approval_payload: bytes,
-    additions: list[dict[str, object]],
+    continuation: InventoryContinuation,
 ) -> None:
     execution = args.shared.execution
-    with row06.prepared_binding_extension_scope(execution, additions):
-        with prepared_binding_overlay_scope(args, binding, binding_digest, approval_payload):
+    with row06.prepared_binding_extension_scope(execution, continuation.historical):
+        with prepared_binding_overlay_scope(args, binding, binding_digest, approval_payload, continuation):
             rows = shutdown.effective_execution_rows(execution)
             targets = sorted(
                 {
@@ -1848,25 +1948,28 @@ def build_envelope(
 
 def run(args: Args) -> int:
     try:
-        base_rows, additions = load_base_state(args)
-        if args.reviewed_handoff:
-            binding, binding_digest, approval_payload = publish_and_transfer_first(args, base_rows, additions)
-        else:
-            binding, binding_digest, approval_payload, checked_additions = load_binding(
-                args,
-                base_rows,
-                args.prepared_binding_sha256,
-            )
-            if checked_additions != additions:
-                raise TaskFrontmatterError("Source-1376 pending-marker inventory extension changed on resume.")
-            recover_marker_journals(args, binding, binding_digest, approval_payload, base_rows, additions)
-            if shutdown.read_private_json(marker_receipt_path(args.shared.execution, "09")) is None:
-                raise TaskFrontmatterError("reviewed Source-1376 marker handoff ended before the first row-09 transfer commit; publish a fresh binding.")
-        with runtime_scope(args, binding, binding_digest, approval_payload, base_rows, additions):
-            result = shared.run(args.shared)
-        if result != 0:
-            raise RuntimeError("unchanged Source-1376 shared-stage continuation failed closed")
-        build_envelope(args, binding, binding_digest, approval_payload, additions)
+        continuation = current_inventory_continuation(args)
+        with inventory_continuation_scope(args, continuation):
+            base_rows = load_base_state(args, continuation)
+            if args.reviewed_handoff:
+                binding, binding_digest, approval_payload = publish_and_transfer_first(args, base_rows, continuation)
+            else:
+                binding, binding_digest, approval_payload, checked_additions = load_binding(
+                    args,
+                    base_rows,
+                    continuation,
+                    args.prepared_binding_sha256,
+                )
+                if checked_additions != continuation.historical:
+                    raise TaskFrontmatterError("Source-1376 pending-marker inventory extension changed on resume.")
+                recover_marker_journals(args, binding, binding_digest, approval_payload, base_rows, continuation)
+                if shutdown.read_private_json(marker_receipt_path(args.shared.execution, "09")) is None:
+                    raise TaskFrontmatterError("reviewed Source-1376 marker handoff ended before the first row-09 transfer commit; publish a fresh binding.")
+            with runtime_scope(args, binding, binding_digest, approval_payload, base_rows, continuation):
+                result = shared.run(args.shared)
+            if result != 0:
+                raise RuntimeError("unchanged Source-1376 shared-stage continuation failed closed")
+            build_envelope(args, binding, binding_digest, approval_payload, continuation)
         print(f"committed Source-1376 pending-marker dispositions and supplemental custody packet: {args.envelope_output}", flush=True)
         return 0
     except (OSError, TaskFrontmatterError, RuntimeError, ValueError) as exc:

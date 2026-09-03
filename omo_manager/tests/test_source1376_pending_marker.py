@@ -60,7 +60,59 @@ def plan_row(row_id: str, task_ref: str, text: str) -> shutdown.PlanRow:
     )
 
 
+def inventory_continuation() -> marker.InventoryContinuation:
+    return marker.InventoryContinuation(
+        [{"task": marker.INVENTORY_CONTINUATION_TASK, "sha256": "1" * 64, "mode": "0644", "size": 100}],
+        [{"task": marker.INVENTORY_CONTINUATION_TASK, "sha256": "2" * 64, "mode": "0644", "size": 200}],
+    )
+
+
 class Source1376PendingMarkerTests(unittest.TestCase):
+    def test_inventory_continuation_preserves_historical_binding_and_rechecks_current(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        execution = shutdown.Args(root, root / "plan", root / "binding", root / "authority", root / "receipts", root / "packet")
+        shared_args = shared.Args(execution, root / "r6", "b" * 64, root / "r6a", root / "shared", "c" * 64, root / "shared-a", False, True)
+        args = marker.Args(shared_args, root / "marker", "d" * 64, root / "marker-a", False, root / "envelope")
+        continuation = inventory_continuation()
+        base = {"schema": "base"}
+
+        def current(candidate: shutdown.Args, expected: list[dict[str, object]] | None = None):
+            self.assertIs(candidate, execution)
+            self.assertIsNone(expected)
+            return base, continuation.current
+
+        with patch.object(row06, "base_prepared_binding_value", current):
+            original = row06.base_prepared_binding_value
+            with marker.inventory_continuation_scope(args, continuation):
+                self.assertEqual((base, continuation.current), row06.base_prepared_binding_value(execution))
+                self.assertEqual(
+                    (base, continuation.historical),
+                    row06.base_prepared_binding_value(execution, continuation.historical),
+                )
+                with self.assertRaisesRegex(TaskFrontmatterError, "historical inventory continuation changed"):
+                    row06.base_prepared_binding_value(execution, continuation.current)
+            self.assertIs(row06.base_prepared_binding_value, original)
+
+    def test_inventory_continuation_rejects_later_current_drift(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        execution = shutdown.Args(root, root / "plan", root / "binding", root / "authority", root / "receipts", root / "packet")
+        shared_args = shared.Args(execution, root / "r6", "b" * 64, root / "r6a", root / "shared", "c" * 64, root / "shared-a", False, True)
+        args = marker.Args(shared_args, root / "marker", "d" * 64, root / "marker-a", False, root / "envelope")
+        continuation = inventory_continuation()
+        changed = marker.InventoryContinuation(
+            continuation.historical,
+            [{"task": marker.INVENTORY_CONTINUATION_TASK, "sha256": "3" * 64, "mode": "0644", "size": 300}],
+        )
+
+        with patch.object(row06, "base_prepared_binding_value", return_value=({}, changed.current)):
+            with marker.inventory_continuation_scope(args, continuation):
+                with self.assertRaisesRegex(TaskFrontmatterError, "current inventory continuation changed"):
+                    row06.base_prepared_binding_value(execution, continuation.historical)
+
     def test_report_only_postimage_preserves_queue_pointers_and_evidence(self) -> None:
         spec = marker.SPEC_BY_ROW["09"]
         text = task_text(spec)
@@ -123,7 +175,7 @@ class Source1376PendingMarkerTests(unittest.TestCase):
             patch.object(shutdown, "load_execution_rows", return_value={}),
             patch.object(shutdown, "prepared_binding_rows", return_value={}),
         ):
-            with marker.prepared_binding_overlay_scope(args, binding, "d" * 64, approval):
+            with marker.prepared_binding_overlay_scope(args, binding, "d" * 64, approval, inventory_continuation()):
                 self.assertIs(shutdown.prepared_binding_value(execution), overlaid)
 
                 @contextmanager
@@ -159,7 +211,7 @@ class Source1376PendingMarkerTests(unittest.TestCase):
 
             with outer_row06():
                 row06_provider = shutdown.prepared_binding_value
-                with marker.prepared_binding_overlay_scope(args, binding, "d" * 64, approval):
+                with marker.prepared_binding_overlay_scope(args, binding, "d" * 64, approval, inventory_continuation()):
                     self.assertIs(shutdown.prepared_binding_value(execution), overlaid)
                 self.assertIs(shutdown.prepared_binding_value, row06_provider)
             self.assertIs(shutdown.prepared_binding_value, outer)
@@ -277,7 +329,7 @@ class Source1376PendingMarkerTests(unittest.TestCase):
         original_transfer = shutdown.transfer_rows
         original_run_main = shared.run_main_until_second_stage
         with self.assertRaisesRegex(RuntimeError, "stop"):
-            with marker.runtime_scope(args, {}, "d" * 64, b"approval", {}, []):
+            with marker.runtime_scope(args, {}, "d" * 64, b"approval", {}, inventory_continuation()):
                 raise RuntimeError("stop")
         self.assertIs(row06.prepared_binding_extension_scope, original_scope)
         self.assertIs(shutdown.transfer_rows, original_transfer)
@@ -292,6 +344,7 @@ class Source1376PendingMarkerTests(unittest.TestCase):
         args = marker.Args(shared_args, root / "marker", "d" * 64, root / "marker-a", True, root / "envelope")
         text = task_text(marker.SPEC_BY_ROW["09"])
         rows = {"09": plan_row("09", "row09.md", text)}
+        continuation = inventory_continuation()
 
         @contextmanager
         def unlocked(*_args: object, **_kwargs: object):
@@ -312,7 +365,7 @@ class Source1376PendingMarkerTests(unittest.TestCase):
             patch.object(
                 shared,
                 "load_binding",
-                return_value=({}, "e" * 64, b"approval", {}, []),
+                return_value=({}, "e" * 64, b"approval", {}, continuation.historical),
             ),
             patch.object(
                 shared,
@@ -325,7 +378,7 @@ class Source1376PendingMarkerTests(unittest.TestCase):
             patch.object(shutdown, "replace_if_unchanged_locked") as replace_task,
             self.assertRaisesRegex(TaskFrontmatterError, "tampered row 39"),
         ):
-            marker.publish_and_transfer_first(args, rows, [])
+            marker.publish_and_transfer_first(args, rows, continuation)
         build_binding.assert_not_called()
         write_immutable.assert_not_called()
         commit_marker.assert_not_called()
@@ -366,7 +419,7 @@ class Source1376PendingMarkerTests(unittest.TestCase):
             patch.object(marker, "write_immutable") as write_immutable,
             self.assertRaisesRegex(TaskFrontmatterError, "destination receipt drift"),
         ):
-            marker.build_envelope(args, {}, "d" * 64, b"approval", [])
+            marker.build_envelope(args, {}, "d" * 64, b"approval", inventory_continuation())
         immutable_anchor.assert_not_called()
         write_immutable.assert_not_called()
 
@@ -383,6 +436,7 @@ class Source1376PendingMarkerTests(unittest.TestCase):
         shared_args = shared.Args(execution, root / "r6", "b" * 64, root / "r6a", root / "shared", "c" * 64, root / "shared-a", False, True)
         args = marker.Args(shared_args, root / "marker", "d" * 64, root / "marker-a", False, root / "envelope")
         rows = {"09": plan_row("09", source.name, before)}
+        continuation = inventory_continuation()
         journal_path = marker.marker_journal_path(execution, "09")
         journal_payload = shutdown.write_private_json(journal_path, {"schema": marker.JOURNAL_SCHEMA, "row": "09"}, final=False)
 
@@ -398,8 +452,12 @@ class Source1376PendingMarkerTests(unittest.TestCase):
             patch.object(marker, "marker_lock_paths", return_value=()),
             patch.object(shutdown, "validate_operation_bindings_locked"),
             patch.object(marker, "validate_marker_chain"),
-            patch.object(marker, "load_binding", return_value=({}, "d" * 64, b"approval", [])),
-            patch.object(shared, "load_binding", return_value=({}, "c" * 64, b"shared approval", {}, [])),
+            patch.object(marker, "load_binding", return_value=({}, "d" * 64, b"approval", continuation.historical)),
+            patch.object(
+                shared,
+                "load_binding",
+                return_value=({}, "c" * 64, b"shared approval", {}, continuation.historical),
+            ),
             patch.object(
                 shared,
                 "validate_live_stage_authority",
@@ -408,7 +466,7 @@ class Source1376PendingMarkerTests(unittest.TestCase):
             patch.object(marker, "commit_marker_locked") as commit_marker,
             self.assertRaisesRegex(TaskFrontmatterError, "invalid row 37 stage"),
         ):
-            marker.commit_marker_with_locks(args, {}, "d" * 64, b"approval", rows, rows, [], "09", "f" * 64, Mock())
+            marker.commit_marker_with_locks(args, {}, "d" * 64, b"approval", rows, rows, continuation, "09", "f" * 64, Mock())
         self.assertEqual(before, source.read_text(encoding="utf-8"))
         self.assertEqual(journal_payload, journal_path.read_bytes())
         self.assertFalse(marker.marker_standard_receipt_path(execution, "09").exists())
@@ -428,6 +486,7 @@ class Source1376PendingMarkerTests(unittest.TestCase):
         shared_args = shared.Args(execution, root / "r6", "b" * 64, root / "r6a", root / "shared", "c" * 64, root / "shared-a", False, True)
         args = marker.Args(shared_args, root / "marker", "d" * 64, root / "marker-a", False, root / "envelope")
         rows = {"24": plan_row("24", source.name, before)}
+        continuation = inventory_continuation()
         journal_path = marker.marker_journal_path(execution, "24")
         journal_payload = shutdown.write_private_json(journal_path, {"schema": marker.JOURNAL_SCHEMA, "row": "24"}, final=False)
 
@@ -443,8 +502,12 @@ class Source1376PendingMarkerTests(unittest.TestCase):
             patch.object(marker, "marker_lock_paths", return_value=()),
             patch.object(shutdown, "validate_operation_bindings_locked"),
             patch.object(marker, "validate_marker_chain"),
-            patch.object(marker, "load_binding", return_value=({}, "d" * 64, b"approval", [])),
-            patch.object(shared, "load_binding", return_value=({}, "c" * 64, b"shared approval", {}, [])),
+            patch.object(marker, "load_binding", return_value=({}, "d" * 64, b"approval", continuation.historical)),
+            patch.object(
+                shared,
+                "load_binding",
+                return_value=({}, "c" * 64, b"shared approval", {}, continuation.historical),
+            ),
             patch.object(shared, "validate_live_stage_authority"),
             patch.object(marker, "completed_transfer_groups", return_value=(("01",),)),
             patch.object(marker, "transfer_prefix_before", return_value=(("01",), ("17",))),
@@ -452,7 +515,7 @@ class Source1376PendingMarkerTests(unittest.TestCase):
             patch.object(marker, "commit_marker_locked") as commit_marker,
             self.assertRaisesRegex(TaskFrontmatterError, "row 24 transfer prefix changed"),
         ):
-            marker.commit_marker_with_locks(args, {}, "d" * 64, b"approval", rows, rows, [], "24", "f" * 64, Mock())
+            marker.commit_marker_with_locks(args, {}, "d" * 64, b"approval", rows, rows, continuation, "24", "f" * 64, Mock())
         self.assertEqual(before, source.read_text(encoding="utf-8"))
         self.assertEqual(journal_payload, journal_path.read_bytes())
         self.assertFalse(marker.marker_standard_receipt_path(execution, "24").exists())
