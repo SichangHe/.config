@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import hashlib
+import signal
 import tempfile
 import unittest
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -380,6 +381,116 @@ class Source1376PendingMarkerTests(unittest.TestCase):
         self.assertIs(shutdown.transfer_rows, original_transfer)
         self.assertIs(shared.run_main_until_second_stage, original_run_main)
 
+    def test_fresh_initial_state_scan_runs_under_root_and_file_locks(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        execution = shutdown.Args(root, root / "plan", root / "binding", root / "authority", root / "receipts", root / "packet")
+        shared_args = shared.Args(execution, root / "r6", "b" * 64, root / "r6a", root / "shared", "c" * 64, root / "shared-a", False, True)
+        args = marker.Args(shared_args, root / "marker", "d" * 64, root / "marker-a", True, root / "envelope")
+        text = task_text(marker.SPEC_BY_ROW["09"])
+        rows = {"09": plan_row("09", "row09.md", text)}
+        continuation = inventory_continuation()
+        state = {"root": False, "file_locks": 0}
+
+        @contextmanager
+        def root_lock(*_args: object, **_kwargs: object):
+            self.assertFalse(state["root"])
+            state["root"] = True
+            try:
+                yield
+            finally:
+                state["root"] = False
+
+        @contextmanager
+        def target_lock(*_args: object, **_kwargs: object):
+            self.assertTrue(state["root"])
+            yield
+
+        @contextmanager
+        def file_lock(*_args: object, **_kwargs: object):
+            self.assertTrue(state["root"])
+            state["file_locks"] += 1
+            try:
+                yield
+            finally:
+                state["file_locks"] -= 1
+
+        def locked_initial_scan(*_args: object, **_kwargs: object) -> None:
+            self.assertTrue(state["root"])
+            self.assertGreater(state["file_locks"], 0)
+            raise TaskFrontmatterError("locked initial checkpoint")
+
+        @contextmanager
+        def unlocked(*_args: object, **_kwargs: object):
+            yield
+
+        with (
+            patch.object(shutdown, "path_entry_exists", return_value=False),
+            patch.object(row06, "prepared_binding_extension_scope", unlocked),
+            patch.object(shutdown, "root_membership_lock", root_lock),
+            patch.object(shutdown, "task_target_lock", target_lock),
+            patch.object(shutdown, "task_file_lock", file_lock),
+            patch.object(shutdown, "markdown_paths", return_value=(root / "row09.md",)),
+            patch.object(marker, "marker_lock_paths", return_value=(root / "row09.md",)),
+            patch.object(marker, "validate_initial_state_locked", side_effect=locked_initial_scan),
+            patch.object(marker, "build_binding") as build_binding,
+            self.assertRaisesRegex(TaskFrontmatterError, "locked initial checkpoint"),
+        ):
+            marker.publish_and_transfer_first(args, rows, continuation)
+        self.assertEqual({"root": False, "file_locks": 0}, state)
+        build_binding.assert_not_called()
+
+    def test_locked_initial_state_does_not_reacquire_real_flocks(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        task = root / "task.md"
+        task.touch(mode=0o600)
+        receipts = root / "receipts"
+        receipts.mkdir(mode=0o700)
+        execution = shutdown.Args(root, root / "plan", root / "binding", root / "authority", receipts, root / "packet")
+        locked_paths = tuple(
+            sorted(
+                {
+                    task,
+                    execution.plan,
+                    execution.binding,
+                    execution.authority,
+                    Path(shutdown.__file__).resolve(),
+                    root / "TODO.md",
+                    root / shutdown.TRANSFER_JOURNAL,
+                    root / shutdown.LEGACY_TRANSFER_JOURNAL,
+                }
+            )
+        )
+
+        def timeout_handler(_signum: int, _frame: object) -> None:
+            raise TimeoutError("nested flock acquisition hung")
+
+        prior_handler = signal.signal(signal.SIGALRM, timeout_handler)
+        signal.setitimer(signal.ITIMER_REAL, 2.0)
+        try:
+            with shutdown.root_membership_lock(root):
+                with ExitStack() as locks:
+                    for locked_path in locked_paths:
+                        locks.enter_context(shutdown.task_file_lock(locked_path))
+                    held = shutdown._HeldPreparedLocks(shutdown._HELD_PREPARED_LOCKS_KEY, root, (task,), locked_paths)
+                    with (
+                        patch.object(
+                            shutdown,
+                            "validate_operation_bindings_locked",
+                            side_effect=TaskFrontmatterError("locked validation reached"),
+                        ) as validate_bindings,
+                        self.assertRaisesRegex(TaskFrontmatterError, "locked validation reached"),
+                    ):
+                        marker.validate_initial_state_locked(execution, {}, held)
+                    held.invalidate()
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0.0)
+            _ = signal.signal(signal.SIGALRM, prior_handler)
+        validate_bindings.assert_called_once_with(execution, {})
+
     def test_tampered_shared_stage_stops_before_binding_or_first_transfer(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -398,7 +509,7 @@ class Source1376PendingMarkerTests(unittest.TestCase):
         with (
             patch.object(shutdown, "path_entry_exists", return_value=False),
             patch.object(row06, "prepared_binding_extension_scope", unlocked),
-            patch.object(shutdown, "validate_initial_state"),
+            patch.object(marker, "validate_initial_state_locked"),
             patch.object(shutdown, "root_membership_lock", unlocked),
             patch.object(shutdown, "task_target_lock", unlocked),
             patch.object(shutdown, "task_file_lock", unlocked),

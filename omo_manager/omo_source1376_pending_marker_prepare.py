@@ -1577,6 +1577,125 @@ def marker_lock_paths(
     return tuple(sorted(path.resolve() for path in values))
 
 
+def validate_initial_state_locked(
+    execution: shutdown.Args,
+    rows: dict[str, shutdown.PlanRow],
+    held: shutdown._HeldPreparedLocks,
+) -> None:
+    if threading.current_thread() is not threading.main_thread() or threading.active_count() != 1:
+        raise TaskFrontmatterError("Source-1376 locked initial validation requires one single-threaded main execution.")
+    paths = held.require(execution.root, ())
+    if shutdown.markdown_paths(execution.root) != paths:
+        raise TaskFrontmatterError("Source-1376 locked initial task membership changed.")
+    destination = (execution.root / shutdown.DESTINATION_REF).resolve()
+    receipt_paths = (
+        *execution.receipt_dir.glob("transfer-*.json"),
+        *execution.receipt_dir.glob("close-*.json"),
+        *execution.receipt_dir.glob(".close-*.journal.json"),
+    )
+    transfer_journal_path = execution.root / shutdown.TRANSFER_JOURNAL
+    legacy_transfer_journal_path = execution.root / shutdown.LEGACY_TRANSFER_JOURNAL
+    required_paths = tuple(
+        sorted(
+            {
+                *paths,
+                *receipt_paths,
+                *shutdown.operation_binding_paths(execution, rows),
+                execution.root / "TODO.md",
+                transfer_journal_path,
+                legacy_transfer_journal_path,
+            }
+        )
+    )
+    _ = held.require(execution.root, required_paths)
+    shutdown.validate_operation_bindings_locked(execution, rows)
+    if shutdown.path_entry_exists(legacy_transfer_journal_path):
+        raise TaskFrontmatterError("legacy closure-transfer recovery state is present.")
+    planned_paths = {shutdown.plan_path(execution.root, row) for row in rows.values()}
+    if not planned_paths.issubset(paths) or destination not in paths:
+        raise TaskFrontmatterError("Source-1376 initial task-record inventory drifted.")
+    todo_text = (execution.root / "TODO.md").read_text(encoding="utf-8")
+    for row in rows.values():
+        task = shutdown.plan_path(execution.root, row)
+        if len(shutdown.todo_sections_in_text(execution.root, task, todo_text)) > 1:
+            raise TaskFrontmatterError(f"plan row {row.row_id} has ambiguous TODO custody.")
+    transfers = shutdown.validated_transfer_receipts(execution, rows)
+    transfer_custody, moved, rolling_destination = shutdown.transfer_custody_by_row(execution, transfers, rows)
+    closed_rows: set[str] = set()
+    for receipt_path in execution.receipt_dir.glob("close-*.json"):
+        loaded = shutdown.read_private_json(receipt_path, required=True)
+        assert loaded is not None
+        receipt = loaded[0]
+        row_values = receipt.get("rows")
+        if not isinstance(row_values, list) or any(not isinstance(row_id, str) or row_id not in rows for row_id in row_values):
+            raise TaskFrontmatterError("Source-1376 close receipt rows are malformed.")
+        row_ids = tuple(row_values)
+        if receipt_path != shutdown.close_receipt_path(execution.receipt_dir, row_ids) or closed_rows.intersection(row_ids):
+            raise TaskFrontmatterError("Source-1376 close receipts have duplicate rows or unexpected filenames.")
+        shutdown.validate_close_receipt(execution, rows, row_ids, receipt)
+        closed_rows.update(row_ids)
+    close_journal_paths = tuple(execution.receipt_dir.glob(".close-*.journal.json"))
+    if len(close_journal_paths) > 1:
+        raise TaskFrontmatterError("more than one Source-1376 close journal is active.")
+    journal_rows: set[str] = set()
+    if close_journal_paths:
+        loaded = shutdown.read_private_json(close_journal_paths[0], required=True)
+        assert loaded is not None
+        journal_rows.update(shutdown.validate_close_journal_state_locked(execution, rows, close_journal_paths[0], loaded[0]))
+        if journal_rows - closed_rows and journal_rows & closed_rows:
+            raise TaskFrontmatterError("Source-1376 close journal only partially overlaps completed receipts.")
+    transfer_journal = shutdown.read_private_json(transfer_journal_path)
+    transfer_journal_rows: set[str] = set()
+    journal_moved: tuple[str, ...] = ()
+    journal_destination_after = False
+    if transfer_journal is not None:
+        if close_journal_paths:
+            raise TaskFrontmatterError("transfer and close recovery journals cannot coexist.")
+        journal_row_ids, journal_moved, journal_after_sha256, journal_destination_after = shutdown.validate_transfer_journal_state_locked(
+            execution,
+            rows,
+            paths,
+            rolling_destination,
+            transfer_journal[0],
+        )
+        transfer_journal_rows.update(journal_row_ids)
+        if transfer_journal_rows.intersection(transfer_custody):
+            raise TaskFrontmatterError("Source-1376 transfer journal repeats a completed transfer row.")
+    else:
+        journal_after_sha256 = rolling_destination
+    for row_id, row in rows.items():
+        if row_id in shutdown.PROTECTED_ROWS or row_id in closed_rows or row_id in journal_rows or row_id in transfer_journal_rows:
+            continue
+        payload = shutdown.task_bytes(shutdown.plan_path(execution.root, row))
+        if row_id in transfer_custody:
+            expected_sha256, sent_record = transfer_custody[row_id]
+            text = payload.decode("utf-8")
+            metadata = shutdown.require_v1_metadata(text)
+            if shutdown.sha256(payload) != expected_sha256 or metadata.status != "blocked" or metadata.pending_task_items or sent_record not in text:
+                raise TaskFrontmatterError(f"transferred row {row_id} drifted before closure.")
+        else:
+            _ = shutdown.validate_original_row(execution.root, row, payload)
+    destination_payload = shutdown.task_bytes(destination)
+    destination_text = destination_payload.decode("utf-8")
+    destination_metadata = shutdown.require_v1_metadata(destination_text)
+    expected_destination = journal_after_sha256 if journal_destination_after else rolling_destination
+    expected_items = (shutdown.AUTHORITY_TEXT, *moved, *(journal_moved if journal_destination_after else ()))
+    if (
+        shutdown.sha256(destination_payload) != expected_destination
+        or destination_metadata.status == "done"
+        or not destination_metadata.is_manager
+        or destination_metadata.runat != "cedit:15"
+        or destination_metadata.pending_task_items != expected_items
+        or shutdown.task_row_sections(execution.root, destination) != ("current",)
+    ):
+        raise TaskFrontmatterError("Source-1376 escrow owner drifted from reviewed rolling custody.")
+    parsed, malformed = shutdown.active_metadata(execution.root, paths)
+    if tuple(path for path, metadata in parsed.items() if metadata.runat == "cedit:15") != (destination,):
+        raise TaskFrontmatterError("Source-1376 initial escrow target ownership is not singular.")
+    if any(shutdown.raw_target_claims(text, "cedit:15") for text in malformed.values()):
+        raise TaskFrontmatterError("a malformed record claims the Source-1376 escrow target.")
+
+
 def commit_marker_with_locks(
     args: Args,
     binding: dict[str, object],
@@ -1802,7 +1921,6 @@ def publish_and_transfer_first(
         }
     )
     with row06.prepared_binding_extension_scope(execution, continuation.historical):
-        shutdown.validate_initial_state(execution, base_rows)
         with shutdown.root_membership_lock(execution.root):
             with ExitStack() as target_locks:
                 for target in targets:
@@ -1816,6 +1934,7 @@ def publish_and_transfer_first(
                     locks.callback(held.invalidate)
                     if shutdown.markdown_paths(execution.root) != markdown:
                         raise TaskFrontmatterError("Source-1376 pending-marker inventory changed during frozen handoff.")
+                    validate_initial_state_locked(execution, base_rows, held)
                     shutdown.validate_operation_bindings_locked(execution, base_rows)
                     shutdown.validate_escrow_custody_locked(execution, base_rows)
                     initial_receipt_manifest(execution, base_rows)
