@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -27,6 +28,7 @@ from omo_manager.omo_agent_status import TASK_FRONTMATTER_STATUSES
 from omo_manager.omo_agent_status import TaskMetadata
 from omo_manager.omo_agent_status import TaskFrontmatterError
 from omo_manager.omo_agent_status import DEFAULT_ROOT
+from omo_manager.omo_agent_status import default_state_dir
 from omo_manager.omo_agent_status import TASK_RE
 from omo_manager.omo_agent_status import same_tmux_target
 from omo_manager.omo_agent_status import HUMAN_WAIT_RE
@@ -142,6 +144,17 @@ class Args:
     authority_envelope: Path | None = None
     authority_envelope_sha256: str = ""
     missing_target: str = ""
+    stale_owner_evaluator_recovery: bool = False
+    stale_task: Path | None = None
+    expected_stale_sha256: str = ""
+    expected_pane_pid: int = 0
+    expected_pane_start_ticks: int = 0
+    expected_runtime_pid: int = 0
+    expected_runtime_start_ticks: int = 0
+    launcher_binding: Path | None = None
+    launcher_binding_sha256: str = ""
+    legacy_runtime_bundle: Path | None = None
+    legacy_runtime_bundle_sha256: str = ""
 
 
 class ParsedArgs(argparse.Namespace):
@@ -198,6 +211,17 @@ class ParsedArgs(argparse.Namespace):
     authority_envelope: Path | None = None
     authority_envelope_sha256: str = ""
     missing_target: str = ""
+    stale_owner_evaluator_recovery: bool = False
+    stale_task: Path | None = None
+    expected_stale_sha256: str = ""
+    expected_pane_pid: int = 0
+    expected_pane_start_ticks: int = 0
+    expected_runtime_pid: int = 0
+    expected_runtime_start_ticks: int = 0
+    launcher_binding: Path | None = None
+    launcher_binding_sha256: str = ""
+    legacy_runtime_bundle: Path | None = None
+    legacy_runtime_bundle_sha256: str = ""
 
 
 def parse_line_range(value: str) -> tuple[int, int]:
@@ -233,7 +257,22 @@ shutdown.""",
     _ = parser.add_argument("--retire-blocked-target", action="store_true", help="Atomically retire one blocked human-pending worker target that conflicts with one live lifecycle owner; performs no tmux action.")
     _ = parser.add_argument("--reconcile-missing-target", action="store_true", help="Atomically mark one authority-approved absent blocked target historical and remove it from its sole human-pending TODO row; never starts or stops tmux.")
     _ = parser.add_argument("--close-missing-target", action="store_true", help="Atomically close one authority-approved absent blocked record from its sole canonical TODO row; never starts or stops tmux.")
+    _ = parser.add_argument(
+        "--stale-owner-evaluator-recovery",
+        action="store_true",
+        help="Serialized recoverable retirement of one stale owner followed by task-bound closure of its sole live evaluator.",
+    )
     _ = parser.add_argument("--missing-target", default="", help="Exact absent target required with --reconcile-missing-target or --close-missing-target.")
+    _ = parser.add_argument("--stale-task", type=Path, help="Exact stale task whose sole runat claim is retired.")
+    _ = parser.add_argument("--expected-stale-sha256", default="", help="Exact SHA-256 of the complete stale task bytes.")
+    _ = parser.add_argument("--expected-pane-pid", type=int, default=0, help="Exact tmux pane process PID for stale-owner evaluator recovery.")
+    _ = parser.add_argument("--expected-pane-start-ticks", type=int, default=0, help="Exact Linux start ticks for --expected-pane-pid.")
+    _ = parser.add_argument("--expected-runtime-pid", type=int, default=0, help="Exact descendant Codex launcher/runtime PID.")
+    _ = parser.add_argument("--expected-runtime-start-ticks", type=int, default=0, help="Exact Linux start ticks for --expected-runtime-pid.")
+    _ = parser.add_argument("--launcher-binding", type=Path, help="Authenticated helper-issued launch binding for the evaluator runtime.")
+    _ = parser.add_argument("--launcher-binding-sha256", default="", help="Exact SHA-256 of --launcher-binding.")
+    _ = parser.add_argument("--legacy-runtime-bundle", type=Path, help="Constrained authenticated evidence for a task that predates launch bindings.")
+    _ = parser.add_argument("--legacy-runtime-bundle-sha256", default="", help="Exact SHA-256 of --legacy-runtime-bundle.")
     _ = parser.add_argument("--reconcile-long-running-human-index", action="store_true", help="Move one unchanged long_running task with exact human blocker from TODO current to human pending without changing task or pane state.")
     _ = parser.add_argument("--reconcile-blocked-index", action="store_true", help="Move one digest-bound v1 blocked worker with an open queue from TODO previous or low priority to human pending without changing task or pane state.")
     _ = parser.add_argument("--session-id", default="", help="Session id captured by the prior close, if available.")
@@ -294,7 +333,7 @@ shutdown.""",
         parser.error("--closure-repository must be an explicit absolute Git worktree root.")
     if parsed.dirty_path_handoff is not None and parsed.closure_repository is None:
         parser.error("--dirty-path-handoff requires --closure-repository.")
-    if sum((parsed.finish_closed_done, parsed.finish_replaced_done, parsed.recover_exited_shell_done, parsed.park_unlinked, parsed.reattest_park_unlinked, parsed.retire_blocked_target, parsed.reconcile_missing_target, parsed.close_missing_target, parsed.reconcile_long_running_human_index, parsed.reconcile_blocked_index, parsed.restore_terminal_target, parsed.close_shared_target, parsed.close_retired_done, parsed.normalize_retired_todo, parsed.normalize_low_priority_current)) > 1:
+    if sum((parsed.finish_closed_done, parsed.finish_replaced_done, parsed.recover_exited_shell_done, parsed.park_unlinked, parsed.reattest_park_unlinked, parsed.retire_blocked_target, parsed.reconcile_missing_target, parsed.close_missing_target, parsed.stale_owner_evaluator_recovery, parsed.reconcile_long_running_human_index, parsed.reconcile_blocked_index, parsed.restore_terminal_target, parsed.close_shared_target, parsed.close_retired_done, parsed.normalize_retired_todo, parsed.normalize_low_priority_current)) > 1:
         parser.error("finish and recovery modes are mutually exclusive.")
     if (parsed.active_target or parsed.manager_target) and not parsed.normalize_low_priority_current:
         parser.error("--active-target and --manager-target are only valid with --normalize-low-priority-current.")
@@ -547,6 +586,72 @@ shutdown.""",
             authority_envelope=parsed.authority_envelope,
             authority_envelope_sha256=parsed.authority_envelope_sha256.strip(),
             audit_output=parsed.audit_output.resolve(),
+        )
+    if parsed.stale_owner_evaluator_recovery:
+        binding_pairs = (
+            bool(parsed.launcher_binding) and bool(parsed.launcher_binding_sha256),
+            bool(parsed.legacy_runtime_bundle) and bool(parsed.legacy_runtime_bundle_sha256),
+        )
+        required = (
+            parsed.stale_task,
+            parsed.expected_stale_sha256,
+            parsed.expected_task_sha256,
+            parsed.expected_todo_sha256,
+            parsed.missing_target,
+            parsed.expected_pane_id,
+            parsed.expected_pane_pid,
+            parsed.expected_pane_start_ticks,
+            parsed.expected_runtime_pid,
+            parsed.expected_runtime_start_ticks,
+            parsed.session_id,
+            parsed.audit_output,
+        )
+        if (
+            parsed.status not in {None, ""}
+            or parsed.blocked_on
+            or not all(required)
+            or sum(binding_pairs) != 1
+            or TARGET_RE.fullmatch(parsed.missing_target.strip()) is None
+            or parsed.missing_target.partition(":")[0].startswith("h")
+            or re.fullmatch(r"%[0-9]+", parsed.expected_pane_id.strip()) is None
+            or any(value <= 1 for value in (parsed.expected_pane_pid, parsed.expected_runtime_pid))
+            or any(value <= 0 for value in (parsed.expected_pane_start_ticks, parsed.expected_runtime_start_ticks))
+            or CODEX_SESSION_RE.fullmatch(parsed.session_id.strip()) is None
+            or any(
+                SHA256_RE.fullmatch(value.strip()) is None
+                for value in (
+                    parsed.expected_stale_sha256,
+                    parsed.expected_task_sha256,
+                    parsed.expected_todo_sha256,
+                    parsed.launcher_binding_sha256 or parsed.legacy_runtime_bundle_sha256,
+                )
+            )
+            or parsed.audit_output is None
+            or not parsed.audit_output.is_absolute()
+        ):
+            parser.error("--stale-owner-evaluator-recovery requires exact stale/evaluator/TODO digests, one non-human target, pane/runtime identities, Codex session, absolute audit, and exactly one authenticated launch binding or legacy bundle.")
+        return Args(
+            parsed.root.resolve(),
+            parsed.task_file,
+            "",
+            "",
+            stale_owner_evaluator_recovery=True,
+            stale_task=parsed.stale_task,
+            expected_stale_sha256=parsed.expected_stale_sha256.strip(),
+            expected_task_sha256=parsed.expected_task_sha256.strip(),
+            expected_todo_sha256=parsed.expected_todo_sha256.strip(),
+            missing_target=parsed.missing_target.strip(),
+            expected_pane_id=parsed.expected_pane_id.strip(),
+            expected_pane_pid=parsed.expected_pane_pid,
+            expected_pane_start_ticks=parsed.expected_pane_start_ticks,
+            expected_runtime_pid=parsed.expected_runtime_pid,
+            expected_runtime_start_ticks=parsed.expected_runtime_start_ticks,
+            session_id=parsed.session_id.strip(),
+            audit_output=parsed.audit_output.resolve(),
+            launcher_binding=parsed.launcher_binding.resolve() if parsed.launcher_binding else None,
+            launcher_binding_sha256=parsed.launcher_binding_sha256.strip(),
+            legacy_runtime_bundle=parsed.legacy_runtime_bundle.resolve() if parsed.legacy_runtime_bundle else None,
+            legacy_runtime_bundle_sha256=parsed.legacy_runtime_bundle_sha256.strip(),
         )
     if parsed.missing_target:
         parser.error("--missing-target requires --reconcile-missing-target or --close-missing-target.")
@@ -3801,6 +3906,435 @@ def finish_replaced_done(args: Args, path: Path, text: str, before: os.stat_resu
     return stale.runat
 
 
+def recovery_receipt_path(audit: Path, state: str) -> Path:
+    """Return one append-only transaction state receipt path."""
+
+    return audit if state == "prepared" else audit.with_name(f"{audit.name}.{state}")
+
+
+def integrity_record(fields: dict[str, object]) -> bytes:
+    """Serialize one canonical self-committing recovery record."""
+
+    payload = dict(fields)
+    payload["record_sha256"] = hashlib.sha256(json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return (json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def parse_integrity_record(data: bytes, label: str) -> dict[str, object]:
+    """Parse one exact canonical self-committing recovery record."""
+
+    try:
+        value = json.loads(data)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise TaskFrontmatterError(f"{label} is not valid JSON.") from exc
+    if not isinstance(value, dict) or not isinstance(value.get("record_sha256"), str):
+        raise TaskFrontmatterError(f"{label} is not one integrity-bound object.")
+    digest = value.pop("record_sha256")
+    if SHA256_RE.fullmatch(digest) is None or integrity_record(value) != data:
+        raise TaskFrontmatterError(f"{label} integrity or canonical encoding is invalid.")
+    return value
+
+
+def private_bytes(path: Path, expected_sha256: str, label: str) -> bytes:
+    """Read one owner-private regular file without following a symlink."""
+
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError as exc:
+        raise TaskFrontmatterError(f"{label} is unavailable: {exc}") from exc
+    try:
+        info = os.fstat(fd)
+        data = os.read(fd, MAX_AUTHORITY_BYTES + 1)
+        if os.read(fd, 1):
+            data += b"x"
+    finally:
+        os.close(fd)
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_uid != os.getuid()
+        or stat.S_IMODE(info.st_mode) & 0o077
+        or len(data) > MAX_AUTHORITY_BYTES
+        or hashlib.sha256(data).hexdigest() != expected_sha256
+    ):
+        raise TaskFrontmatterError(f"{label} is unsafe, oversized, or does not match its SHA-256.")
+    return data
+
+
+def create_recovery_receipt(path: Path, data: bytes) -> None:
+    """Durably publish one owner-private append-only receipt with O_EXCL."""
+
+    if not path.is_absolute():
+        raise TaskFrontmatterError("recovery receipt path must be absolute.")
+    parent = path.parent
+    try:
+        parent_info = parent.stat()
+    except OSError as exc:
+        raise TaskFrontmatterError(f"recovery receipt directory is unavailable: {exc}") from exc
+    if not stat.S_ISDIR(parent_info.st_mode) or parent_info.st_uid != os.getuid() or stat.S_IMODE(parent_info.st_mode) & 0o077:
+        raise TaskFrontmatterError("recovery receipt directory must be owner-private.")
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(path, flags, 0o600)
+        try:
+            view = memoryview(data)
+            while view:
+                written = os.write(fd, view)
+                if written <= 0:
+                    raise OSError("short recovery receipt write")
+                view = view[written:]
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        directory_fd = os.open(parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    except OSError as exc:
+        raise TaskFrontmatterError(f"cannot publish recovery receipt: {exc}") from exc
+
+
+def read_recovery_receipt(path: Path, label: str) -> tuple[bytes, dict[str, object]] | None:
+    """Read one append-only receipt or return None when it is absent."""
+
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0))
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise TaskFrontmatterError(f"{label} is unavailable: {exc}") from exc
+    try:
+        info = os.fstat(fd)
+        data = os.read(fd, MAX_AUTHORITY_BYTES + 1)
+        if os.read(fd, 1):
+            data += b"x"
+    finally:
+        os.close(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600 or len(data) > MAX_AUTHORITY_BYTES:
+        raise TaskFrontmatterError(f"{label} lost its owner-private regular-file binding.")
+    return data, parse_integrity_record(data, label)
+
+
+def retired_stale_text(text: str, target: str, root: Path) -> str:
+    """Change only one stale frontmatter run target, preserving every other byte."""
+
+    metadata = parse_task_metadata(text, root)
+    if metadata is None or metadata.status != "blocked" or metadata.runat != target or metadata.is_manager or not metadata.pending_task_items:
+        raise TaskFrontmatterError("stale retirement requires one blocked non-manager owner with an open queue at the exact target.")
+    lines = text.splitlines(keepends=True)
+    closing = next((index for index, line in enumerate(lines[1:], 1) if line.strip() == "---"), None)
+    if closing is None:
+        raise TaskFrontmatterError("stale task frontmatter is unterminated.")
+    indexes = [index for index in range(1, closing) if lines[index].partition(":")[0].strip() == "runat"]
+    if len(indexes) != 1 or lines[indexes[0]].partition(":")[2].strip() != target:
+        raise TaskFrontmatterError("stale task has an ambiguous or changed run target.")
+    index = indexes[0]
+    ending = lines[index][len(lines[index].rstrip("\r\n")) :]
+    lines[index] = f"runat: retired{ending}"
+    updated = "".join(lines)
+    prefix, separator, suffix = text.partition(lines[index].replace("runat: retired", f"runat: {target}", 1))
+    if not separator or updated != prefix + f"runat: retired{ending}" + suffix:
+        raise TaskFrontmatterError("stale retirement did not preserve the exact surrounding task bytes.")
+    return updated
+
+
+def retirement_todo_text(root: Path, stale: Path, evaluator: Path, text: str, target: str) -> str:
+    """Remove only the stale row's target while retaining the evaluator owner."""
+
+    lines = text.splitlines(keepends=True)
+    stale_indexes = [index for index, line in enumerate(lines) if stale in todo_row_task_paths(root, line)]
+    evaluator_indexes = [index for index, line in enumerate(lines) if evaluator in todo_row_task_paths(root, line)]
+    if len(stale_indexes) != 1 or len(evaluator_indexes) != 1:
+        raise TaskFrontmatterError("recovery requires one TODO row for both stale task and evaluator.")
+    stale_index = stale_indexes[0]
+    validate_reconciled_todo_row(root, stale, lines[stale_index], target)
+    validate_reconciled_todo_row(root, evaluator, lines[evaluator_indexes[0]], target)
+    stale_ref = relative_task_ref(root, stale)
+    ending = lines[stale_index][len(lines[stale_index].rstrip("\r\n")) :] or "\n"
+    if lines[stale_index].rstrip("\r\n") != f"{stale_ref} {target}":
+        raise TaskFrontmatterError("stale TODO row must be the exact task and target pair.")
+    lines[stale_index] = stale_ref + ending
+    return "".join(lines)
+
+
+def evaluator_done_text(text: str, root: Path, target: str, session_id: str) -> str:
+    """Render terminal evaluator bytes after its exact pane has stopped."""
+
+    metadata = parse_task_metadata(text, root)
+    if metadata is None or metadata.status == "done" or metadata.runat != target or metadata.is_manager or metadata.pending_task_items:
+        raise TaskFrontmatterError("evaluator closure requires one active non-manager task with an empty queue at the exact target.")
+    return update_frontmatter_status(text.rstrip("\n") + close_note(target, session_id), "done", "", root)
+
+
+def validate_runtime_binding(args: Args, evaluator_ref: str) -> tuple[str, bool]:
+    """Authenticate one launcher binding or the narrow pre-binding legacy form."""
+
+    path = args.launcher_binding or args.legacy_runtime_bundle
+    expected_digest = args.launcher_binding_sha256 or args.legacy_runtime_bundle_sha256
+    if path is None:
+        raise TaskFrontmatterError("runtime binding is required.")
+    data = private_bytes(path, expected_digest, "runtime binding")
+    record = parse_integrity_record(data, "runtime binding")
+    legacy = args.legacy_runtime_bundle is not None
+    expected = {
+        "schema": "omo-task-runtime-legacy/v1" if legacy else "omo-task-launch-binding/v1",
+        "task": evaluator_ref,
+        "task_sha256": args.expected_task_sha256,
+        "target": args.missing_target,
+        "pane_id": args.expected_pane_id,
+        "pane_pid": args.expected_pane_pid,
+        "pane_start_ticks": args.expected_pane_start_ticks,
+        "runtime_pid": args.expected_runtime_pid,
+        "runtime_start_ticks": args.expected_runtime_start_ticks,
+        "session_id": args.session_id,
+    }
+    if legacy:
+        expected["legacy_reason"] = "task-predates-authenticated-launch-binding"
+    if record != expected:
+        raise TaskFrontmatterError("runtime binding does not exactly match the task, pane, process, and Codex session assertions.")
+    return expected_digest, legacy
+
+
+def prepared_recovery_record(
+    args: Args,
+    stale_ref: str,
+    evaluator_ref: str,
+    stale_before: str,
+    stale_after: str,
+    evaluator_before: str,
+    evaluator_after: str,
+    todo_before: str,
+    todo_retired: str,
+    todo_after: str,
+    binding_sha256: str,
+    legacy: bool,
+    secret: str,
+) -> dict[str, object]:
+    """Return the complete before/after journal needed for deterministic recovery."""
+
+    def encode(value: str) -> str:
+        return base64.b64encode(value.encode()).decode()
+    return {
+        "version": "v1.0.0",
+        "operation": "stale-owner-evaluator-recovery",
+        "state": "prepared",
+        "root": args.root.as_posix(),
+        "stale_task": stale_ref,
+        "evaluator_task": evaluator_ref,
+        "target": args.missing_target,
+        "stale_before_sha256": args.expected_stale_sha256,
+        "evaluator_before_sha256": args.expected_task_sha256,
+        "todo_before_sha256": args.expected_todo_sha256,
+        "stale_after_sha256": hashlib.sha256(stale_after.encode()).hexdigest(),
+        "evaluator_after_sha256": hashlib.sha256(evaluator_after.encode()).hexdigest(),
+        "todo_retired_sha256": hashlib.sha256(todo_retired.encode()).hexdigest(),
+        "todo_after_sha256": hashlib.sha256(todo_after.encode()).hexdigest(),
+        "stale_before_b64": encode(stale_before),
+        "stale_after_b64": encode(stale_after),
+        "evaluator_before_b64": encode(evaluator_before),
+        "evaluator_after_b64": encode(evaluator_after),
+        "todo_before_b64": encode(todo_before),
+        "todo_retired_b64": encode(todo_retired),
+        "todo_after_b64": encode(todo_after),
+        "pane_id": args.expected_pane_id,
+        "pane_pid": args.expected_pane_pid,
+        "pane_start_ticks": args.expected_pane_start_ticks,
+        "runtime_pid": args.expected_runtime_pid,
+        "runtime_start_ticks": args.expected_runtime_start_ticks,
+        "session_id": args.session_id,
+        "runtime_binding_sha256": binding_sha256,
+        "legacy_runtime_bundle": legacy,
+        "close_proof_secret": secret,
+        "close_proof_commitment": hashlib.sha256(secret.encode()).hexdigest(),
+    }
+
+
+def state_receipt(prepared: bytes, state: str) -> bytes:
+    """Bind one immutable state transition to the exact prepared journal."""
+
+    return integrity_record(
+        {
+            "version": "v1.0.0",
+            "operation": "stale-owner-evaluator-recovery",
+            "state": state,
+            "prepared_sha256": hashlib.sha256(prepared).hexdigest(),
+        }
+    )
+
+
+def exact_text_state(path: Path, expected: tuple[str, ...], label: str) -> str:
+    """Return the unique expected text currently stored at `path`."""
+
+    current = path.read_text(encoding="utf-8")
+    if current not in expected:
+        raise TaskFrontmatterError(f"{label} is not an exact recoverable transaction state.")
+    return current
+
+
+def advance_recovery_file(path: Path, current: str, desired: str) -> None:
+    """Advance one exact file state under its compare-and-replace lock."""
+
+    if current == desired:
+        return
+    before = path.stat()
+    if path.read_text(encoding="utf-8") != current:
+        raise TaskFrontmatterError(f"{path.name} changed before recovery advance.")
+    replace_if_unchanged_locked(path, desired, before)
+
+
+def stale_owner_evaluator_recovery(args: Args, evaluator: Path, evaluator_text: str) -> str:
+    """Serialize and recover stale-owner retirement plus bound evaluator closure."""
+
+    stale = task_path(args.root, args.stale_task or Path(""))
+    todo = args.root / "TODO.md"
+    audit = args.audit_output
+    if audit is None or audit.parent != default_state_dir() / "stale-owner-evaluator" or audit.name != f"{stale.stem}.json":
+        raise TaskFrontmatterError("audit output must be the canonical private stale-owner-evaluator receipt for the stale task.")
+    stale_ref = relative_task_ref(args.root, stale)
+    evaluator_ref = relative_task_ref(args.root, evaluator)
+    if stale == evaluator or evaluator == todo or stale == todo:
+        raise TaskFrontmatterError("stale task, evaluator task, and TODO must be distinct files.")
+    binding_sha256, legacy = validate_runtime_binding(args, evaluator_ref)
+    with root_membership_lock(args.root), task_target_lock(args.root, args.missing_target):
+        with ExitStack() as locks:
+            for locked in sorted({stale, evaluator, todo, audit}, key=str):
+                locks.enter_context(task_file_lock(locked))
+            existing = read_recovery_receipt(audit, "prepared recovery journal")
+            if existing is None:
+                stale_before = stale.read_text(encoding="utf-8")
+                evaluator_before = evaluator.read_text(encoding="utf-8")
+                todo_before = todo.read_text(encoding="utf-8")
+                if hashlib.sha256(stale_before.encode()).hexdigest() != args.expected_stale_sha256:
+                    raise TaskFrontmatterError("stale task does not match --expected-stale-sha256.")
+                if hashlib.sha256(evaluator_before.encode()).hexdigest() != args.expected_task_sha256 or evaluator_before != evaluator_text:
+                    raise TaskFrontmatterError("evaluator task does not match --expected-task-sha256.")
+                if hashlib.sha256(todo_before.encode()).hexdigest() != args.expected_todo_sha256:
+                    raise TaskFrontmatterError("TODO does not match --expected-todo-sha256.")
+                stale_after = retired_stale_text(stale_before, args.missing_target, args.root)
+                todo_retired = retirement_todo_text(args.root, stale, evaluator, todo_before, args.missing_target)
+                evaluator_after = evaluator_done_text(evaluator_before, args.root, args.missing_target, args.session_id)
+                todo_after = moved_todo_text(args.root, evaluator_ref, todo_retired)
+                secret = secrets.token_hex(32)
+                prepared_record = prepared_recovery_record(
+                    args,
+                    stale_ref,
+                    evaluator_ref,
+                    stale_before,
+                    stale_after,
+                    evaluator_before,
+                    evaluator_after,
+                    todo_before,
+                    todo_retired,
+                    todo_after,
+                    binding_sha256,
+                    legacy,
+                    secret,
+                )
+                prepared = integrity_record(prepared_record)
+                create_recovery_receipt(audit, prepared)
+            else:
+                prepared, prepared_record = existing
+                secret_value = prepared_record.get("close_proof_secret")
+                if not isinstance(secret_value, str) or SHA256_RE.fullmatch(secret_value) is None:
+                    raise TaskFrontmatterError("prepared recovery journal has an invalid close capability.")
+                secret = secret_value
+                fields = (
+                    "stale_before_b64",
+                    "stale_after_b64",
+                    "evaluator_before_b64",
+                    "evaluator_after_b64",
+                    "todo_before_b64",
+                    "todo_retired_b64",
+                    "todo_after_b64",
+                )
+                try:
+                    decoded = tuple(base64.b64decode(str(prepared_record[field]), validate=True).decode() for field in fields)
+                except (KeyError, ValueError, UnicodeDecodeError) as exc:
+                    raise TaskFrontmatterError("prepared recovery journal has invalid before/after images.") from exc
+                stale_before, stale_after, evaluator_before, evaluator_after, todo_before, todo_retired, todo_after = decoded
+                canonical = prepared_recovery_record(
+                    args,
+                    stale_ref,
+                    evaluator_ref,
+                    stale_before,
+                    stale_after,
+                    evaluator_before,
+                    evaluator_after,
+                    todo_before,
+                    todo_retired,
+                    todo_after,
+                    binding_sha256,
+                    legacy,
+                    secret,
+                )
+                if prepared_record != canonical:
+                    raise TaskFrontmatterError("prepared recovery journal does not match this exact invocation.")
+            evaluator_metadata = parse_task_metadata(evaluator_before, args.root)
+            if evaluator_metadata is None or (legacy and evaluator_metadata.session_id) or (not legacy and evaluator_metadata.session_id != args.session_id):
+                raise TaskFrontmatterError("launcher binding mode does not match the evaluator task's durable session binding.")
+            commitment = str(prepared_record["close_proof_commitment"])
+            retired_receipt = read_recovery_receipt(recovery_receipt_path(audit, "retired"), "retired recovery receipt")
+            stale_state = exact_text_state(stale, (stale_before, stale_after), "stale task")
+            todo_state = exact_text_state(todo, (todo_before, todo_retired, todo_after), "TODO")
+            if retired_receipt is None:
+                if todo_state == todo_after:
+                    raise TaskFrontmatterError("TODO reached terminal state before a retired-state receipt.")
+                if stale_state == stale_before and authoritative_active_target_task_paths(args.root, args.missing_target) != tuple(sorted((stale, evaluator))):
+                    raise TaskFrontmatterError("target ownership is not exactly the stale task plus evaluator before retirement.")
+                advance_recovery_file(stale, stale_state, stale_after)
+                if authoritative_active_target_task_paths(args.root, args.missing_target) != (evaluator,):
+                    raise TaskFrontmatterError("stale retirement did not leave the evaluator as the sole target owner.")
+                advance_recovery_file(todo, todo_state, todo_retired)
+                create_recovery_receipt(recovery_receipt_path(audit, "retired"), state_receipt(prepared, "retired"))
+            elif retired_receipt[0] != state_receipt(prepared, "retired") or stale_state != stale_after or todo_state not in {todo_retired, todo_after}:
+                raise TaskFrontmatterError("retired recovery state or receipt is inconsistent.")
+            proof = audit.with_name(f".{audit.name}.owner-stopped")
+            stopped_receipt = read_recovery_receipt(recovery_receipt_path(audit, "stopped"), "stopped recovery receipt")
+            stopped = has_bound_close_proof(proof, commitment)
+            if stopped_receipt is not None and (stopped_receipt[0] != state_receipt(prepared, "stopped") or not stopped):
+                raise TaskFrontmatterError("stopped recovery receipt lacks its exact guarded close proof.")
+            if not stopped:
+                close_args = StopArgs(
+                    args.missing_target,
+                    10.0,
+                    2000,
+                    False,
+                    False,
+                    args.root,
+                    evaluator_ref,
+                    True,
+                    0.0,
+                    bound_symbolic_target=args.missing_target,
+                    bound_pane_id=args.expected_pane_id,
+                    bound_close_proof_path=str(proof),
+                    bound_close_audit_path=str(audit),
+                    bound_close_proof_secret=secret,
+                    bound_close_proof_commitment=commitment,
+                    bound_pane_pid=args.expected_pane_pid,
+                    bound_pane_start_ticks=args.expected_pane_start_ticks,
+                    bound_expected_session_id=args.session_id,
+                    bound_task_sha256=args.expected_task_sha256,
+                    bound_runtime_pid=args.expected_runtime_pid,
+                    bound_runtime_start_ticks=args.expected_runtime_start_ticks,
+                    bound_legacy_runtime=legacy,
+                )
+                stopped_session = stop(close_args)
+                if stopped_session.lower() != args.session_id.lower() or not has_bound_close_proof(proof, commitment):
+                    raise TaskFrontmatterError("guarded evaluator close did not produce its exact task-bound proof.")
+            if stopped_receipt is None:
+                create_recovery_receipt(recovery_receipt_path(audit, "stopped"), state_receipt(prepared, "stopped"))
+            committed_receipt = read_recovery_receipt(recovery_receipt_path(audit, "committed"), "committed recovery receipt")
+            evaluator_state = exact_text_state(evaluator, (evaluator_before, evaluator_after), "evaluator task")
+            todo_state = exact_text_state(todo, (todo_retired, todo_after), "TODO")
+            if committed_receipt is None:
+                advance_recovery_file(todo, todo_state, todo_after)
+                advance_recovery_file(evaluator, evaluator_state, evaluator_after)
+                create_recovery_receipt(recovery_receipt_path(audit, "committed"), state_receipt(prepared, "committed"))
+            elif committed_receipt[0] != state_receipt(prepared, "committed") or evaluator_state != evaluator_after or todo_state != todo_after:
+                raise TaskFrontmatterError("committed recovery state or receipt is inconsistent.")
+    return args.session_id
+
+
 def run(args: Args) -> int:
     target = ""
     session_id = ""
@@ -3809,6 +4343,7 @@ def run(args: Args) -> int:
     parked_unlinked = False
     reattested_park = False
     closed_missing = False
+    recovered_stale_owner = False
     try:
         path = task_path(args.root, args.task_file)
         before = path.stat()
@@ -3841,6 +4376,10 @@ def run(args: Args) -> int:
         elif args.close_missing_target:
             close_missing_target(args, path, text, before)
             closed_missing = True
+        elif args.stale_owner_evaluator_recovery:
+            target = args.missing_target
+            session_id = stale_owner_evaluator_recovery(args, path, text)
+            recovered_stale_owner = True
         elif args.reconcile_long_running_human_index:
             reconcile_long_running_human_index(args.root, path, text, before)
         elif args.finish_replaced_done:
@@ -3939,6 +4478,9 @@ def run(args: Args) -> int:
         print(f"Re-attested immutable targetless custody for {args.task_file.as_posix()} without task, TODO, or tmux mutation.")
     elif closed_missing:
         print(f"Closed absent stale record {args.task_file.as_posix()} without pane mutation; prior queue and blocker are audit-bound.")
+    elif recovered_stale_owner:
+        print(f"Retired the exact stale owner and closed its task-bound evaluator at {target}; recovery receipts are complete.")
+        print(f"session_id: {session_id}")
     return 0
 
 

@@ -7,12 +7,14 @@ import hashlib
 import json
 import os
 import re
+import select
 import shlex
 import stat
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -84,6 +86,29 @@ class Args:
     # Internal lifecycle handoff: a fresh guarded `/status` response must
     # identify this exact Codex session before the first interrupt.
     bound_expected_session_id: str = ""
+    # Internal lifecycle handoff: bind every pane mutation to unchanged task
+    # bytes and one exact descendant runtime. The legacy flag is accepted only
+    # when the task predates a durable `session_id` launcher binding.
+    bound_task_sha256: str = ""
+    bound_runtime_pid: int = 0
+    bound_runtime_start_ticks: int = 0
+    bound_legacy_runtime: bool = False
+
+
+@dataclass(frozen=True)
+class RuntimeGuard:
+    pid: int
+    start_ticks: int
+    pane_pid: int
+    pidfd: int
+
+    def live(self) -> bool:
+        readable, _writable, _exceptional = select.select([self.pidfd], [], [], 0)
+        return not readable and process_start_ticks(self.pid) == self.start_ticks
+
+    def same_or_exited(self) -> bool:
+        readable, _writable, _exceptional = select.select([self.pidfd], [], [], 0)
+        return bool(readable) or process_start_ticks(self.pid) == self.start_ticks
 
 
 class ParsedArgs(argparse.Namespace):
@@ -174,6 +199,73 @@ def current_pane_id() -> str:
     """Return this process's pane, never an attached client's selected pane."""
 
     return os.environ.get("TMUX_PANE", "").strip()
+
+
+def process_parent(pid: int) -> int | None:
+    """Return the current parent PID from one bounded Linux proc record."""
+
+    try:
+        payload = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    separator = payload.rfind(") ")
+    if separator < 0:
+        return None
+    fields = payload[separator + 2 :].split()
+    try:
+        return int(fields[1])
+    except (IndexError, ValueError):
+        return None
+
+
+def process_is_descendant(pid: int, ancestor_pid: int) -> bool:
+    """Return whether `pid` currently descends from `ancestor_pid`."""
+
+    seen: set[int] = set()
+    current = pid
+    while current > 1 and current not in seen:
+        if current == ancestor_pid:
+            return True
+        seen.add(current)
+        parent = process_parent(current)
+        if parent is None:
+            return False
+        current = parent
+    return current == ancestor_pid
+
+
+@contextmanager
+def runtime_guard(pid: int, start_ticks: int, pane_pid: int) -> Iterator[RuntimeGuard]:
+    """Pin one exact live descendant process with a Linux pidfd."""
+
+    if pid <= 1 or start_ticks <= 0 or pane_pid <= 1 or not hasattr(os, "pidfd_open"):
+        raise RuntimeError("bound runtime identity requires Linux pidfd support and positive process identities")
+    if process_start_ticks(pid) != start_ticks or not process_is_descendant(pid, pane_pid):
+        raise RuntimeError("bound runtime is not the exact live descendant of the pane process")
+    try:
+        pidfd = os.pidfd_open(pid, 0)
+    except OSError as exc:
+        raise RuntimeError("bound runtime cannot be pinned with pidfd") from exc
+    guard = RuntimeGuard(pid, start_ticks, pane_pid, pidfd)
+    try:
+        if not guard.live() or not process_is_descendant(pid, pane_pid):
+            raise RuntimeError("bound runtime identity changed while pidfd was acquired")
+        yield guard
+    finally:
+        os.close(pidfd)
+
+
+def task_bytes_match(args: Args) -> bool:
+    """Return whether the bound task still has the exact expected bytes."""
+
+    if not args.bound_task_sha256:
+        return True
+    if SHA256_RE.fullmatch(args.bound_task_sha256) is None or not args.task_file:
+        return False
+    try:
+        return hashlib.sha256(task_path(args.root, args.task_file).read_bytes()).hexdigest() == args.bound_task_sha256
+    except OSError:
+        return False
 
 
 def is_human_owned_target(target: str) -> bool:
@@ -852,7 +944,7 @@ def write_bound_close_proof(path: Path, audit_path: Path, secret: str, commitmen
         audit_fd = os.open(audit_path, flags)
         audit_info = os.fstat(audit_fd)
         with os.fdopen(os.dup(audit_fd), "r", encoding="utf-8") as source:
-            audit_text = source.read(65537)
+            audit_text = source.read(1_000_001)
     except (OSError, UnicodeDecodeError) as exc:
         raise RuntimeError("bound close proof audit is unavailable") from exc
     finally:
@@ -866,9 +958,9 @@ def write_bound_close_proof(path: Path, audit_path: Path, secret: str, commitmen
         not stat.S_ISREG(audit_info.st_mode)
         or audit_info.st_uid != os.getuid()
         or stat.S_IMODE(audit_info.st_mode) != 0o600
-        or len(audit_text.encode()) > 65536
+        or len(audit_text.encode()) > (1_000_000 if audit.get("operation") == "stale-owner-evaluator-recovery" else 65536)
         or not isinstance(audit, dict)
-        or audit.get("operation") not in {"park-unlinked", "manager-replace"}
+        or audit.get("operation") not in {"park-unlinked", "manager-replace", "stale-owner-evaluator-recovery"}
         or audit.get("state") != "prepared"
         or audit.get("close_proof_commitment") != commitment
     ):
@@ -1094,7 +1186,7 @@ def maybe_request_feedback(args: Args) -> None:
     wait_feedback(args.target, args.feedback_wait_s)
 
 
-def stop(args: Args) -> str:
+def _stop(args: Args, runtime: RuntimeGuard | None = None) -> str:
     authorized_target = human_authorized_target(args)
     human_authorized = bool(authorized_target)
     if human_authorized:
@@ -1102,7 +1194,7 @@ def stop(args: Args) -> str:
         if not args.no_feedback:
             raise RuntimeError("human-close authorization requires --no-feedback; do not send unrequested input to a human-owned pane")
     tmux_guard: tuple[str, str] | None = None
-    if args.bound_symbolic_target or args.bound_pane_id or args.bound_expected_session_id:
+    if args.bound_symbolic_target or args.bound_pane_id or args.bound_expected_session_id or args.bound_task_sha256 or runtime is not None:
         if (
             not args.bound_symbolic_target
             or not args.bound_pane_id
@@ -1113,6 +1205,8 @@ def stop(args: Args) -> str:
             or bool(args.bound_pane_pid) != bool(args.bound_pane_start_ticks)
             or args.bound_pane_pid < 0
             or args.bound_pane_start_ticks < 0
+            or bool(args.bound_task_sha256) != bool(runtime)
+            or (bool(args.bound_task_sha256) and SHA256_RE.fullmatch(args.bound_task_sha256) is None)
             or (
                 args.bound_expected_session_id
                 and re.fullmatch(UUID_RE, args.bound_expected_session_id) is None
@@ -1129,6 +1223,10 @@ def stop(args: Args) -> str:
             raise RuntimeError("bound non-human target does not resolve to the exact pinned pane")
         if args.bound_pane_start_ticks and process_start_ticks(args.bound_pane_pid) != args.bound_pane_start_ticks:
             raise RuntimeError("bound non-human target process identity changed")
+        if runtime is not None and (not runtime.live() or not process_is_descendant(runtime.pid, args.bound_pane_pid)):
+            raise RuntimeError("bound descendant runtime identity changed")
+        if not task_bytes_match(args):
+            raise RuntimeError("bound task bytes changed before stop")
         target_pane = args.bound_pane_id
     else:
         target_pane = pane_id(args.target)
@@ -1175,6 +1273,13 @@ def stop(args: Args) -> str:
     def identity_is_current() -> bool:
         if tmux_guard is not None:
             if args.bound_pane_start_ticks and process_start_ticks(args.bound_pane_pid) != args.bound_pane_start_ticks:
+                return False
+            if runtime is not None and (
+                not runtime.same_or_exited()
+                or (runtime.live() and not process_is_descendant(runtime.pid, args.bound_pane_pid))
+            ):
+                return False
+            if not task_bytes_match(args):
                 return False
             try:
                 identity = bound_guarded_read(
@@ -1247,6 +1352,10 @@ def stop(args: Args) -> str:
             "bound Codex session id mismatch before interrupt: "
             f"expected {resolved_args.bound_expected_session_id.lower()}, found {session_id or '<missing>'}"
         )
+    if runtime is not None and not runtime.live():
+        raise RuntimeError("bound descendant runtime identity changed before interrupt")
+    if not task_bytes_match(args):
+        raise RuntimeError("bound task bytes changed before interrupt")
     if (identity_check is not None and not identity_is_current()) or (identity_check is None and pane_id(resolved_args.target) != target_pane):
         raise RuntimeError(f"tmux target disappeared before interrupt: {args.target}")
     if identity_check is None:
@@ -1278,6 +1387,20 @@ def stop(args: Args) -> str:
     else:
         close_tmux_target(resolved_args.target)
     return session_id or extract_exit_resume_id(before_close, after)
+
+
+def stop(args: Args) -> str:
+    """Stop one pane, optionally under a pidfd-pinned task/runtime binding."""
+
+    runtime_fields = (args.bound_runtime_pid, args.bound_runtime_start_ticks)
+    if any(runtime_fields) != all(runtime_fields):
+        raise RuntimeError("bound runtime requires both PID and start ticks")
+    if not any(runtime_fields):
+        if args.bound_task_sha256 or args.bound_legacy_runtime:
+            raise RuntimeError("bound task closure requires an exact runtime identity")
+        return _stop(args)
+    with runtime_guard(args.bound_runtime_pid, args.bound_runtime_start_ticks, args.bound_pane_pid) as guard:
+        return _stop(args, guard)
 
 
 def main(argv: list[str]) -> int:

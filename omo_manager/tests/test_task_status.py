@@ -17,6 +17,10 @@ from unittest.mock import patch
 
 from omo_manager.omo_agent_status import TaskFrontmatterError, parse_task_metadata
 from omo_manager.omo_task_status import DONE_REMINDER
+from omo_manager.omo_task_status import create_recovery_receipt
+from omo_manager.omo_task_status import integrity_record
+from omo_manager.omo_task_status import recovery_receipt_path
+from omo_manager.omo_task_status import stale_owner_evaluator_recovery
 from omo_manager.omo_task_status import ensure_repository_closure_custody
 from omo_manager.omo_task_status import close_retired_done
 from omo_manager.omo_task_status import close_missing_target
@@ -3312,6 +3316,180 @@ resolved_task_items: []
             self.assertEqual(original_task, path.read_text(encoding="utf-8"))
             self.assertEqual(owner_text, owner.read_text(encoding="utf-8"))
             self.assertEqual("current:\nowner.md wl:2\n\nhuman pending:\n`stale.md` wl:2\n", todo.read_text(encoding="utf-8"))
+
+
+class StaleOwnerEvaluatorRecoveryTests(unittest.TestCase):
+    SESSION = "01a0518b-ef12-7191-8b76-4f15c09f594f"
+
+    def case(self, root: Path, *, durable_session: bool = False) -> tuple[StatusArgs, Path, Path, Path, Path]:
+        stale = root / "stale.md"
+        evaluator = root / "evaluator.md"
+        todo = root / "TODO.md"
+        state = root / "state" / "stale-owner-evaluator"
+        state.mkdir(parents=True, mode=0o700)
+        stale_text = task_frontmatter(
+            status="blocked",
+            blocked_on="program owner release absent",
+            pending_items=("preserve first", "preserve second"),
+            runat="amh:11",
+        ) + "stale body\n"
+        evaluator_text = task_frontmatter(status="blocked", blocked_on="duplicate target", runat="amh:11")
+        if durable_session:
+            evaluator_text = evaluator_text.replace("pending_task_items: []", f"pending_task_items: []\nsession_id: {self.SESSION}")
+        stale.write_text(stale_text, encoding="utf-8")
+        evaluator.write_text(evaluator_text, encoding="utf-8")
+        todo_text = "current:\nevaluator.md amh:11\n\nhuman pending:\nstale.md amh:11\n\nlow priority:\n\nprevious:\n"
+        todo.write_text(todo_text, encoding="utf-8")
+        binding_path = root / ("launch.json" if durable_session else "legacy.json")
+        binding = {
+            "schema": "omo-task-launch-binding/v1" if durable_session else "omo-task-runtime-legacy/v1",
+            "task": "evaluator.md",
+            "task_sha256": hashlib.sha256(evaluator_text.encode()).hexdigest(),
+            "target": "amh:11",
+            "pane_id": "%584",
+            "pane_pid": 100,
+            "pane_start_ticks": 200,
+            "runtime_pid": 101,
+            "runtime_start_ticks": 201,
+            "session_id": self.SESSION,
+        }
+        if not durable_session:
+            binding["legacy_reason"] = "task-predates-authenticated-launch-binding"
+        binding_bytes = integrity_record(binding)
+        binding_path.write_bytes(binding_bytes)
+        binding_path.chmod(0o600)
+        args = StatusArgs(
+            root,
+            Path("evaluator.md"),
+            "",
+            "",
+            stale_owner_evaluator_recovery=True,
+            stale_task=Path("stale.md"),
+            expected_stale_sha256=hashlib.sha256(stale_text.encode()).hexdigest(),
+            expected_task_sha256=hashlib.sha256(evaluator_text.encode()).hexdigest(),
+            expected_todo_sha256=hashlib.sha256(todo_text.encode()).hexdigest(),
+            missing_target="amh:11",
+            expected_pane_id="%584",
+            expected_pane_pid=100,
+            expected_pane_start_ticks=200,
+            expected_runtime_pid=101,
+            expected_runtime_start_ticks=201,
+            session_id=self.SESSION,
+            audit_output=state / "stale.json",
+            launcher_binding=binding_path if durable_session else None,
+            launcher_binding_sha256=hashlib.sha256(binding_bytes).hexdigest() if durable_session else "",
+            legacy_runtime_bundle=None if durable_session else binding_path,
+            legacy_runtime_bundle_sha256="" if durable_session else hashlib.sha256(binding_bytes).hexdigest(),
+        )
+        return args, stale, evaluator, todo, state.parent
+
+    def run_case(self, args: StatusArgs, state_root: Path, stop_mock=None) -> str:
+        def stopped(stop_args: StopArgs) -> str:
+            write_bound_close_proof(
+                Path(stop_args.bound_close_proof_path),
+                Path(stop_args.bound_close_audit_path),
+                stop_args.bound_close_proof_secret,
+                stop_args.bound_close_proof_commitment,
+            )
+            return self.SESSION
+
+        action = stop_mock or stopped
+        with patch("omo_manager.omo_task_status.default_state_dir", return_value=state_root), patch("omo_manager.omo_task_status.stop", side_effect=action) as invoked:
+            result = stale_owner_evaluator_recovery(args, args.root / "evaluator.md", (args.root / "evaluator.md").read_text(encoding="utf-8"))
+        self.last_stop = invoked
+        return result
+
+    def test_success_preserves_every_stale_byte_except_sole_runat_and_commits_receipts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args, stale, evaluator, todo, state_root = self.case(root)
+            before = stale.read_text(encoding="utf-8")
+
+            self.assertEqual(self.SESSION, self.run_case(args, state_root))
+
+            self.assertEqual(before.replace("runat: amh:11", "runat: retired", 1), stale.read_text(encoding="utf-8"))
+            self.assertIn("status: done", evaluator.read_text(encoding="utf-8"))
+            self.assertIn("stale.md\n", todo.read_text(encoding="utf-8"))
+            self.assertIn("previous:\nevaluator.md amh:11", todo.read_text(encoding="utf-8"))
+            self.assertTrue(recovery_receipt_path(args.audit_output, "committed").is_file())
+            self.last_stop.assert_called_once()
+
+    def test_complete_retry_validates_receipts_and_never_stops_twice(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args, _stale, _evaluator, _todo, state_root = self.case(root)
+            self.run_case(args, state_root)
+
+            self.run_case(args, state_root, stop_mock=AssertionError("second stop"))
+
+            self.last_stop.assert_not_called()
+
+    def test_crash_after_guarded_stop_recovers_without_second_stop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args, _stale, _evaluator, _todo, state_root = self.case(root)
+            original = create_recovery_receipt
+
+            def crash(path: Path, data: bytes) -> None:
+                if path == recovery_receipt_path(args.audit_output, "stopped"):
+                    raise TaskFrontmatterError("injected crash after stop proof")
+                original(path, data)
+
+            with patch("omo_manager.omo_task_status.default_state_dir", return_value=state_root), patch("omo_manager.omo_task_status.create_recovery_receipt", side_effect=crash), patch("omo_manager.omo_task_status.stop") as stop_mock:
+                def stop_once(stop_args: StopArgs) -> str:
+                    write_bound_close_proof(Path(stop_args.bound_close_proof_path), Path(stop_args.bound_close_audit_path), stop_args.bound_close_proof_secret, stop_args.bound_close_proof_commitment)
+                    return self.SESSION
+                stop_mock.side_effect = stop_once
+                with self.assertRaisesRegex(TaskFrontmatterError, "injected crash"):
+                    stale_owner_evaluator_recovery(args, root / "evaluator.md", (root / "evaluator.md").read_text(encoding="utf-8"))
+                stop_mock.assert_called_once()
+            self.run_case(args, state_root, stop_mock=AssertionError("second stop"))
+            self.last_stop.assert_not_called()
+
+    def test_partial_file_commit_recovers_from_journal(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args, _stale, evaluator, _todo, state_root = self.case(root)
+            original = create_recovery_receipt
+
+            def crash(path: Path, data: bytes) -> None:
+                if path == recovery_receipt_path(args.audit_output, "committed"):
+                    raise TaskFrontmatterError("injected commit crash")
+                original(path, data)
+
+            def stopped(stop_args: StopArgs) -> str:
+                write_bound_close_proof(Path(stop_args.bound_close_proof_path), Path(stop_args.bound_close_audit_path), stop_args.bound_close_proof_secret, stop_args.bound_close_proof_commitment)
+                return self.SESSION
+
+            with patch("omo_manager.omo_task_status.default_state_dir", return_value=state_root), patch("omo_manager.omo_task_status.create_recovery_receipt", side_effect=crash), patch("omo_manager.omo_task_status.stop", side_effect=stopped):
+                with self.assertRaisesRegex(TaskFrontmatterError, "injected commit crash"):
+                    stale_owner_evaluator_recovery(args, evaluator, evaluator.read_text(encoding="utf-8"))
+            self.assertIn("status: done", evaluator.read_text(encoding="utf-8"))
+            self.run_case(args, state_root, stop_mock=AssertionError("second stop"))
+            self.last_stop.assert_not_called()
+
+    def test_binding_and_concurrent_state_mismatches_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args, stale, evaluator, _todo, state_root = self.case(root, durable_session=True)
+            bad = replace(args, expected_runtime_start_ticks=999)
+            with patch("omo_manager.omo_task_status.default_state_dir", return_value=state_root), self.assertRaisesRegex(TaskFrontmatterError, "runtime binding does not exactly match"):
+                stale_owner_evaluator_recovery(bad, evaluator, evaluator.read_text(encoding="utf-8"))
+            self.assertFalse(args.audit_output.exists())
+            stale.write_text(stale.read_text(encoding="utf-8") + "foreign\n", encoding="utf-8")
+            with patch("omo_manager.omo_task_status.default_state_dir", return_value=state_root), self.assertRaisesRegex(TaskFrontmatterError, "expected-stale-sha256"):
+                stale_owner_evaluator_recovery(args, evaluator, evaluator.read_text(encoding="utf-8"))
+
+    def test_tampered_complete_receipt_blocks_idempotent_retry(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args, _stale, evaluator, _todo, state_root = self.case(root)
+            self.run_case(args, state_root)
+            receipt = recovery_receipt_path(args.audit_output, "committed")
+            receipt.write_text("{}\n", encoding="utf-8")
+            with patch("omo_manager.omo_task_status.default_state_dir", return_value=state_root), patch("omo_manager.omo_task_status.stop") as stop_mock, self.assertRaisesRegex(TaskFrontmatterError, "integrity"):
+                stale_owner_evaluator_recovery(args, evaluator, evaluator.read_text(encoding="utf-8"))
+            stop_mock.assert_not_called()
 
     def test_cli_target_retirement_fails_closed_for_invalid_preconditions(self) -> None:
         cases = {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -946,6 +947,84 @@ def is_targetless_low_priority_custody(root: Path, task: TaskLine, state: TaskSt
     return has_exact_targetless_low_priority_row(root, task_path, task.task_file, todo_text)
 
 
+def canonical_integrity_record(fields: dict[str, object]) -> bytes:
+    """Serialize the recovery helper's canonical self-committing record."""
+
+    payload = dict(fields)
+    payload["record_sha256"] = hashlib.sha256(json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return (json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n").encode()
+
+
+def stale_owner_recovery_custody(root: Path, task: TaskLine, state: TaskState) -> bool:
+    """Validate one completed stale-owner recovery without consulting tmux."""
+
+    if state.status != "blocked" or state.target or task.target or task.line != task.task_file:
+        return False
+    path = resolve_task_path(root, task.task_file)
+    if path is None:
+        return False
+    relative = Path("stale-owner-evaluator") / f"{path.stem}.json"
+    prepared = read_digest_bound_file(default_state_dir(), relative, None, private=True)
+    committed = read_digest_bound_file(default_state_dir(), Path(f"{relative}.committed"), None, private=True)
+    proof = read_digest_bound_file(default_state_dir(), relative.with_name(f".{relative.name}.owner-stopped"), None, private=True)
+    if prepared is None or committed is None or proof is None:
+        return False
+    try:
+        journal = json.loads(prepared)
+        commit_record = json.loads(committed)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(journal, dict) or not isinstance(commit_record, dict):
+        return False
+    journal_hash = journal.pop("record_sha256", None)
+    commit_hash = commit_record.pop("record_sha256", None)
+    if canonical_integrity_record(journal) != prepared or canonical_integrity_record(commit_record) != committed:
+        return False
+    expected_commit = {
+        "version": "v1.0.0",
+        "operation": "stale-owner-evaluator-recovery",
+        "state": "committed",
+        "prepared_sha256": hashlib.sha256(prepared).hexdigest(),
+    }
+    secret = journal.get("close_proof_secret")
+    commitment = journal.get("close_proof_commitment")
+    evaluator_ref = journal.get("evaluator_task")
+    if (
+        not isinstance(journal_hash, str)
+        or not isinstance(commit_hash, str)
+        or commit_record != expected_commit
+        or journal.get("operation") != "stale-owner-evaluator-recovery"
+        or journal.get("state") != "prepared"
+        or journal.get("root") != root.as_posix()
+        or journal.get("stale_task") != task.task_file
+        or not isinstance(secret, str)
+        or SHA256_RE.fullmatch(secret) is None
+        or not isinstance(commitment, str)
+        or hashlib.sha256(secret.encode()).hexdigest() != commitment
+        or proof != f"{secret}\n".encode()
+        or not isinstance(evaluator_ref, str)
+    ):
+        return False
+    evaluator = resolve_task_path(root, evaluator_ref)
+    try:
+        todo = (root / "TODO.md").read_bytes()
+        stale_data = path.read_bytes()
+        evaluator_data = evaluator.read_bytes() if evaluator is not None else b""
+        todo_after = base64.b64decode(str(journal["todo_after_b64"]), validate=True)
+        stale_after = base64.b64decode(str(journal["stale_after_b64"]), validate=True)
+        evaluator_after = base64.b64decode(str(journal["evaluator_after_b64"]), validate=True)
+    except (OSError, KeyError, ValueError):
+        return False
+    return (
+        todo == todo_after
+        and stale_data == stale_after
+        and evaluator_data == evaluator_after
+        and hashlib.sha256(todo).hexdigest() == journal.get("todo_after_sha256")
+        and hashlib.sha256(stale_data).hexdigest() == journal.get("stale_after_sha256")
+        and hashlib.sha256(evaluator_data).hexdigest() == journal.get("evaluator_after_sha256")
+    )
+
+
 def absent_bind_path_workdir_exists() -> bool:
     return ABSENT_BIND_PATH_WORKDIR.exists()
 
@@ -976,6 +1055,7 @@ def task_requires_live_target(root: Path, task: TaskLine, state: TaskState) -> b
         or is_intentionally_absent_historical_human_wait(root, task, state)
         or is_intentionally_absent_bind_path_blocked_worker(root, task, state)
         or is_targetless_low_priority_custody(root, task, state)
+        or stale_owner_recovery_custody(root, task, state)
     )
 
 
