@@ -1,0 +1,52 @@
+# Source-1383 private-VL shutdown
+
+- scope
+  - one subtransaction under the broader Source-1383 instruction
+  - never evidence that every other VL agent is closed
+  - exact worker `vl_tla_resume_1347.md`
+  - exact parent `vl_private_research.md`
+  - existing escrow `amh1376_close.md`
+  - AMH root remains open while its active `hamh:1` child lacks exact Human closure authority
+  - all other VL records are evidence only
+  - every `h*` and `hamh:*` target remains unchanged
+- chain
+  - require the completed signed Source-1376 packet and supplement
+  - reproduce the read-only ten-file private handoff manifest and queue
+  - verify its source and handoff commits against local, tracking, and remote refs
+  - bind the full task inventory, exact roles, protected targets, timer, handoff, and temporary plan
+  - hold root membership, exact target, and all bound file locks through every review and mutation
+  - rederive the complete signed Source-1376 artifact chain at every transition gate
+- order
+  - transfer both queue items in original order to the one escrow owner
+  - prove each item has exactly one active owner
+  - close the worker through its exact reviewed pane
+  - publish and independently sign stage one
+    - transfer receipt
+    - worker-close receipt
+    - immutable private handoff
+    - open empty-queue parent
+    - exact temporary plan
+  - atomically move the still-untracked plan without replacement into private receipt custody
+    - hold Git's native index lock across the last status check and move
+    - supported task writers remain excluded by the root and exact-file locks
+    - raw same-user filesystem mutation that bypasses supported locks is outside this transaction contract
+  - revalidate the retained bytes and clean source path before appending stage-one consumption to the parent
+  - close the parent through its exact reviewed pane
+  - publish and independently sign the final private-branch packet
+  - preserve the AMH root task and pane exactly
+  - publish the overall immutable custody packet
+- recovery
+  - private journals precede every multi-file transfer, close, or plan disposal
+  - receipts must rederive from the signed binding and earlier receipts
+  - resume accepts only exact preimages or already committed postimages
+  - full external and protected custody is revalidated before every plan, task, TODO, and pane transition
+  - each review approval is an Ed25519 signature over the exact immutable packet digest
+- receipt directory
+  - a pre-existing directory must be owner-private mode `0700`
+  - a newly created directory must already be exact mode `0700` at its first descriptor-bound check
+  - inherited setgid is rejected without chmod because `mkdir` does not atomically return a directory descriptor
+- preserved state
+  - `vlcontext_recovery:0` remains live and unchanged
+  - the disabled Source-1347 timer and files remain unchanged
+  - Source-1352 is not resent
+  - mailbox, Human contact, production, PCODX, legacy relaunch, and unrelated repository paths remain outside mutation scope
