@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -20,6 +21,12 @@ except ModuleNotFoundError:
     from omo_task_lock import task_file_lock  # pyright: ignore[reportImplicitRelativeImport]
 
 SHELL_COMMANDS = {"bash", "dash", "fish", "sh", "zsh"}
+TRUST_PROMPT_RE = re.compile(r"^\s*Do you trust the contents of this directory\?\s*$", re.IGNORECASE)
+TRUST_NO_QUIT_RE = re.compile(r"^\s*(?:›\s*)?2\. No, quit\s*$")
+TRUST_YES_RE = re.compile(r"^\s*(?:›\s*)?1\. Yes, continue\s*$")
+TRUST_ENTER_RE = re.compile(r"^\s*Press (?:enter|return) to continue\s*$", re.IGNORECASE)
+TRUST_INTERRUPTION_RE = re.compile(r"conversation interrupted|accepted|resume|codex\s+resume", re.IGNORECASE)
+FISH_EVIDENCE_RE = re.compile(r"^(?:\$\s*)?fish(?:\s+\(inert\))?$")
 EXIT_INTERRUPT_DELAY_S = 0.75
 EXIT_INTERRUPT_ATTEMPTS = 4
 DEFAULT_ROOT = Path(os.environ.get("OMO_WORK_LOGS_ROOT", Path.home() / "work_logs"))
@@ -104,6 +111,17 @@ def tmux(args: list[str], check: bool = False) -> subprocess.CompletedProcess[st
 def pane_id(target: str) -> str:
     out = tmux(["display-message", "-p", "-t", target, "#{pane_id}"])
     return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def exact_target_pane_id(target: str) -> str:
+    """Resolve only a canonical session:window.pane target, never tmux prefixes."""
+    match = re.fullmatch(r"([A-Za-z][A-Za-z0-9_-]*):(\d+)(?:\.(\d+))?", target)
+    if match is None:
+        return ""
+    canonical = f"{match.group(1)}:{int(match.group(2))}.{int(match.group(3) or '0')}"
+    out = tmux(["display-message", "-p", "-t", canonical, "#{session_name}:#{window_index}.#{pane_index}\t#{pane_id}"])
+    resolved, sep, pane = (*out.stdout.strip().partition("\t"), "")[:3]
+    return pane if out.returncode == 0 and sep and resolved == canonical and re.fullmatch(r"%\d+", pane) else ""
 
 
 def current_pane_id() -> str:
@@ -407,6 +425,89 @@ def close_tmux_target(target: str) -> None:
         _ = tmux(["kill-window", "-t", target], check=True)
     else:
         _ = tmux(["kill-pane", "-t", target], check=True)
+
+
+def close_inert_trust_refused_fish(
+    target: str,
+    expected_pane_id: str,
+    trust_refusal_evidence: str,
+    shell_evidence: str,
+    *,
+    n_lines: int = 2000,
+    before_kill: Callable[[], None] | None = None,
+) -> None:
+    """Close only an exact fish pane left inert after an explicit trust refusal.
+
+    This path deliberately performs no input, resume, or task bookkeeping. All
+    identity and terminal evidence is checked before the final exact-pane
+    recheck and pane/window close.
+    """
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*:\d+(?:\.\d+)?", target):
+        raise RuntimeError("trust-refusal retirement requires an exact tmux target")
+    if target.split(":", 1)[0].startswith("h"):
+        raise RuntimeError("trust-refusal retirement refuses human-owned targets")
+    if not re.fullmatch(r"%\d+", expected_pane_id):
+        raise RuntimeError("trust-refusal retirement requires an exact numeric pane id")
+    refusal = trust_refusal_evidence.strip()
+    shell = shell_evidence.strip()
+    refusal_lines = refusal.splitlines()
+    no_indexes = [idx for idx, line in enumerate(refusal_lines) if TRUST_NO_QUIT_RE.fullmatch(line)]
+    yes_indexes = [idx for idx, line in enumerate(refusal_lines) if TRUST_YES_RE.fullmatch(line)]
+    enter_indexes = [idx for idx, line in enumerate(refusal_lines) if TRUST_ENTER_RE.fullmatch(line)]
+    if not refusal or not FISH_EVIDENCE_RE.fullmatch(shell) or not any(TRUST_PROMPT_RE.search(line) for line in refusal_lines) or len(no_indexes) != 1 or len(yes_indexes) != 1 or len(enter_indexes) != 1:
+        raise RuntimeError("trust-refusal retirement requires one ordered directory-trust frame with explicit refusal")
+    refusal_no_index = no_indexes[0]
+    if not (yes_indexes[0] < no_indexes[0] < enter_indexes[0]):
+        raise RuntimeError("trust-refusal retirement requires ordered Yes, No, and confirmation lines")
+    if any(TRUST_INTERRUPTION_RE.search(line) for line in refusal_lines) or any(
+        line.strip() and not (TRUST_PROMPT_RE.search(line) or TRUST_YES_RE.fullmatch(line) or TRUST_NO_QUIT_RE.fullmatch(line) or TRUST_ENTER_RE.fullmatch(line))
+        for line in refusal_lines
+    ):
+        raise RuntimeError("trust-refusal evidence contains unknown or stale output")
+    resolved = exact_target_pane_id(target)
+    if resolved != expected_pane_id:
+        raise RuntimeError("trust-refusal pane identity changed before inspection")
+    if current_command(target) != "fish":
+        raise RuntimeError("trust-refusal retirement requires an inert fish shell")
+    captured = capture(target, n_lines)
+    captured_lines = captured.splitlines()
+    marker_indexes = [idx for idx, line in enumerate(captured_lines) if TRUST_PROMPT_RE.search(line)]
+    no_indexes = [idx for idx, line in enumerate(captured_lines) if TRUST_NO_QUIT_RE.fullmatch(line)]
+    shell_indexes = [idx for idx, line in enumerate(captured_lines) if line.strip() == shell]
+    if not marker_indexes or len(marker_indexes) != 1 or not no_indexes or not shell_indexes:
+        raise RuntimeError("trust-refusal or inert-shell evidence is missing from the exact pane")
+    marker_index = marker_indexes[-1]
+    no_index = next((idx for idx in no_indexes if idx > marker_index), -1)
+    shell_index = next((idx for idx in shell_indexes if idx > no_index), -1)
+    if no_index < 0 or shell_index < 0:
+        raise RuntimeError("trust-refusal frame is stale or out of order")
+    frame_start = next((idx for idx in range(marker_index, len(captured_lines)) if captured_lines[idx : idx + len(refusal_lines)] == refusal_lines), -1)
+    if frame_start < 0 or captured_lines.count(refusal_lines[0]) != 1 or shell_index != frame_start + len(refusal_lines):
+        raise RuntimeError("trust-refusal frame is stale or not freshly visible")
+    post_shell = [line for line in captured_lines[shell_index + 1 :] if line.strip()]
+    if post_shell:
+        raise RuntimeError("trust-refusal shell is not inert; output follows the fish prompt")
+    if any(TRUST_INTERRUPTION_RE.search(line) for line in captured_lines[frame_start : shell_index + 1]):
+        raise RuntimeError("trust-refusal frame contains interruption or ambiguous output")
+    if any(line.lstrip().startswith("› ") for line in captured_lines[no_index + 1 :]):
+        raise RuntimeError("trust-refusal retirement refuses ambiguous Codex input")
+    if status(captured_lines, current_block(captured_lines)) != "not_codex":
+        raise RuntimeError("trust-refusal retirement refuses a live or ambiguous Codex pane")
+    if exact_target_pane_id(target) != expected_pane_id or current_command(expected_pane_id) != "fish":
+        raise RuntimeError("trust-refusal pane changed during final inspection")
+    if before_kill is not None:
+        before_kill()
+    if exact_target_pane_id(target) != expected_pane_id or current_command(expected_pane_id) != "fish":
+        raise RuntimeError("trust-refusal pane changed before irreversible close")
+    post_callback = capture(target, n_lines)
+    if post_callback != captured:
+        raise RuntimeError("trust-refusal pane output changed before irreversible close")
+    post_lines = post_callback.splitlines()
+    if status(post_lines, current_block(post_lines)) != "not_codex" or any(line.strip() for line in post_lines[shell_index + 1 :]):
+        raise RuntimeError("trust-refusal pane is no longer inert before irreversible close")
+    _ = tmux(["kill-pane", "-t", expected_pane_id], check=True)
+    if exact_target_pane_id(target) == expected_pane_id:
+        raise RuntimeError("trust-refusal pane remained mapped after exact kill")
 
 
 def codex_status(target: str) -> str:

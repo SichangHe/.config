@@ -1,5 +1,8 @@
 import contextlib
 import io
+import os
+import subprocess
+import time
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -9,6 +12,7 @@ from unittest.mock import patch
 from omo_manager.omo_codex_stop import (
     Args,
     close_note,
+    close_inert_trust_refused_fish,
     close_tmux_target,
     extract_exit_resume_id,
     extract_new_status_session_id,
@@ -27,6 +31,70 @@ from omo_manager.omo_codex_stop import (
 
 
 class CodexStopTests(unittest.TestCase):
+    def test_close_inert_trust_refused_fish_closes_exact_pane_without_input(self) -> None:
+        frame = "Do you trust the contents of this directory?\n1. Yes, continue\n2. No, quit\nPress enter to continue"
+        with patch("omo_manager.omo_codex_stop.exact_target_pane_id", side_effect=["%42", "%42", "%42", ""]), patch("omo_manager.omo_codex_stop.current_command", return_value="fish"), patch("omo_manager.omo_codex_stop.capture", return_value=frame + "\nfish (inert)"), patch("omo_manager.omo_codex_stop.tmux") as tmux_call:
+            close_inert_trust_refused_fish("vlli:0", "%42", frame, "fish (inert)")
+        tmux_call.assert_called_once_with(["kill-pane", "-t", "%42"], check=True)
+
+    def test_close_inert_trust_refused_fish_rejects_live_codex_or_human_target(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "human-owned"):
+            close_inert_trust_refused_fish("hlli:0", "%42", "2. No, quit", "fish")
+        with patch("omo_manager.omo_codex_stop.exact_target_pane_id", return_value="%42"), patch("omo_manager.omo_codex_stop.current_command", return_value="codex"), patch("omo_manager.omo_codex_stop.capture", return_value="Do you trust the contents of this directory?\n1. Yes, continue\n2. No, quit\nPress enter to continue\nfish"):
+            with self.assertRaisesRegex(RuntimeError, "trust-refusal"):
+                close_inert_trust_refused_fish("vlli:0", "%42", "2. No, quit", "fish")
+
+    def test_close_inert_trust_refused_fish_rejects_stale_or_post_shell_output(self) -> None:
+        stale = "Do you trust the contents of this directory?\n1. Yes, continue\n2. No, quit\nPress enter to continue"
+        for captured in (stale + "\nfish (inert)\n$ whoami", stale + "\nfish (inert)\n› input"):
+            with self.subTest(captured=captured), patch("omo_manager.omo_codex_stop.exact_target_pane_id", return_value="%42"), patch("omo_manager.omo_codex_stop.current_command", return_value="fish"), patch("omo_manager.omo_codex_stop.capture", return_value=captured):
+                with self.assertRaisesRegex(RuntimeError, "inert|output|ambiguous"):
+                    close_inert_trust_refused_fish("vlli:0", "%42", stale, "fish (inert)")
+
+    def test_close_inert_trust_refused_fish_rejects_pane_remap_and_shell_change_before_kill(self) -> None:
+        frame = "Do you trust the contents of this directory?\n1. Yes, continue\n2. No, quit\nPress enter to continue"
+        with patch("omo_manager.omo_codex_stop.exact_target_pane_id", side_effect=["%42", "%43"]), patch("omo_manager.omo_codex_stop.current_command", return_value="fish"), patch("omo_manager.omo_codex_stop.capture", return_value=frame + "\nfish (inert)"), patch("omo_manager.omo_codex_stop.tmux") as tmux_call:
+            with self.assertRaisesRegex(RuntimeError, "changed"):
+                close_inert_trust_refused_fish("vlli:0", "%42", frame, "fish (inert)")
+        tmux_call.assert_not_called()
+
+    def test_close_inert_trust_refused_fish_rejects_unanchored_prompt_text(self) -> None:
+        frame = "Do not trust?\nDo you trust the contents of this directory? extra\n1. Yes, continue\n2. No, quit\nPress enter to continue"
+        with self.assertRaisesRegex(RuntimeError, "ordered|evidence"):
+            close_inert_trust_refused_fish("vlli:0", "%42", frame, "fish (inert)")
+
+    def test_close_inert_trust_refused_fish_rejects_output_changed_after_callback(self) -> None:
+        frame = "Do you trust the contents of this directory?\n1. Yes, continue\n2. No, quit\nPress enter to continue"
+        captures = iter((frame + "\nfish (inert)", frame + "\nfish (inert)\n$ whoami"))
+        with patch("omo_manager.omo_codex_stop.exact_target_pane_id", return_value="%42"), patch("omo_manager.omo_codex_stop.current_command", return_value="fish"), patch("omo_manager.omo_codex_stop.capture", side_effect=lambda *_args: next(captures)), patch("omo_manager.omo_codex_stop.tmux") as tmux_call:
+            with self.assertRaisesRegex(RuntimeError, "output changed"):
+                close_inert_trust_refused_fish("vlli:0", "%42", frame, "fish (inert)", before_kill=lambda: None)
+        tmux_call.assert_not_called()
+        with patch("omo_manager.omo_codex_stop.exact_target_pane_id", return_value="%42"), patch("omo_manager.omo_codex_stop.current_command", side_effect=("fish", "zsh")), patch("omo_manager.omo_codex_stop.capture", return_value=frame + "\nfish (inert)"), patch("omo_manager.omo_codex_stop.tmux") as tmux_call:
+            with self.assertRaisesRegex(RuntimeError, "changed"):
+                close_inert_trust_refused_fish("vlli:0", "%42", frame, "fish (inert)")
+        tmux_call.assert_not_called()
+
+    def test_close_inert_trust_refused_fish_real_isolated_tmux_kill_and_post_kill_mapping(self) -> None:
+        import shutil
+        if shutil.which("tmux") is None:
+            self.skipTest("tmux unavailable")
+        session = f"omo-trust-test-{os.getpid()}-{time.monotonic_ns()}"
+        created = False
+        subprocess.run(["tmux", "new-session", "-d", "-s", session, "fish"], check=True, capture_output=True)
+        created = True
+        try:
+            pane = subprocess.check_output(["tmux", "display-message", "-p", "-t", f"{session}:0", "#{pane_id}"], text=True).strip()
+            frame = "Do you trust the contents of this directory?\n1. Yes, continue\n2. No, quit\nPress enter to continue"
+            subprocess.run(["tmux", "set-option", "-p", "-t", pane, "@omo_trust_fixture", frame], check=True, capture_output=True)
+            with patch("omo_manager.omo_codex_stop.capture", return_value=frame + "\nfish (inert)"), patch("omo_manager.omo_codex_stop.current_command", return_value="fish"):
+                close_inert_trust_refused_fish(f"{session}:0", pane, frame, "fish (inert)")
+            remaining = subprocess.run(["tmux", "display-message", "-p", "-t", pane, "#{pane_id}"], capture_output=True, text=True)
+            self.assertTrue(remaining.returncode != 0 or remaining.stdout.strip() != pane)
+        finally:
+            if created:
+                subprocess.run(["tmux", "kill-session", "-t", session], check=False, capture_output=True)
+
     def test_extract_resume_id_from_resume_command(self) -> None:
         text = "To resume, run codex resume 11111111-2222-3333-4444-555555555555\n"
         self.assertEqual("11111111-2222-3333-4444-555555555555", extract_resume_id(text))

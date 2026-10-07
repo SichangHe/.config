@@ -19,6 +19,7 @@ from omo_manager.omo_task_status import replace_if_unchanged
 from omo_manager.omo_task_status import run
 from omo_manager.omo_task_status import stop_done_agent
 from omo_manager.omo_task_status import update_frontmatter_status
+from omo_manager.omo_codex_stop import close_inert_trust_refused_fish
 from omo_manager.omo_task_status import Args as StatusArgs
 from omo_manager.omo_task_metadata import frontmatter_parts
 from omo_manager.omo_blocking import load_yaml_mapping, render_task, split_task_text, sync_generated_blocker
@@ -59,6 +60,85 @@ def task_frontmatter(
 
 
 class TaskStatusTests(unittest.TestCase):
+    def test_trust_refusal_retirement_closes_inert_fish_without_mutating_task_or_todo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "vl_liveness_lit.md"
+            original = task_frontmatter(status="blocked", blocked_on="human", runat="vlli:0", pending_items=("research",), managerat="vlprograms:0", is_manager=True) + "body\n"
+            path.write_text(original, encoding="utf-8")
+            todo = root / "TODO.md"
+            todo_text = "current:\n\nhuman pending:\nvl_liveness_lit.md vlli:0\n\nprevious:\n"
+            todo.write_text(todo_text, encoding="utf-8")
+            args = StatusArgs(
+                root, Path("vl_liveness_lit.md"), "", "",
+                trust_refusal_retire=True,
+                trust_refusal_target="vlli:0",
+                trust_refusal_pane_id="%42",
+                trust_refusal_evidence="Do you trust the contents of this directory?\n1. Yes, continue\n2. No, quit\nPress enter to continue",
+                trust_refusal_shell_evidence="fish (inert)",
+            )
+            with patch("omo_manager.omo_task_status.close_inert_trust_refused_fish") as close:
+                self.assertEqual(0, run(args))
+            self.assertEqual("vlli:0", close.call_args.args[0])
+            self.assertEqual("%42", close.call_args.args[1])
+            self.assertIn("2. No, quit", close.call_args.args[2])
+            self.assertEqual(original, path.read_text(encoding="utf-8"))
+            self.assertEqual(todo_text, todo.read_text(encoding="utf-8"))
+
+    def test_trust_refusal_retirement_fails_closed_for_identity_and_queue(self) -> None:
+        cases = (
+            (task_frontmatter(status="running", runat="vlli:0", pending_items=("research",)), "blocked"),
+            (task_frontmatter(status="blocked", blocked_on="human", runat="vlli:1", pending_items=("research",)), "target"),
+            (task_frontmatter(status="blocked", blocked_on="human", runat="hlli:0", pending_items=("research",)), "human"),
+            (task_frontmatter(status="blocked", blocked_on="human", runat="vlli:0", is_manager=True), "queue"),
+        )
+        for frontmatter, label in cases:
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                path = root / "vl_liveness_lit.md"
+                original = frontmatter + "body\n"
+                path.write_text(original, encoding="utf-8")
+                todo_text = "current:\n\nhuman pending:\nvl_liveness_lit.md vlli:0\n\nprevious:\n"
+                (root / "TODO.md").write_text(todo_text, encoding="utf-8")
+                args = StatusArgs(root, Path("vl_liveness_lit.md"), "", "", trust_refusal_retire=True, trust_refusal_target="vlli:0", trust_refusal_pane_id="%42", trust_refusal_evidence="2. No, quit", trust_refusal_shell_evidence="fish")
+                with patch("omo_manager.omo_task_status.close_inert_trust_refused_fish") as close, redirect_stderr(io.StringIO()):
+                    self.assertEqual(2, run(args))
+                close.assert_not_called()
+                self.assertEqual(original, path.read_text(encoding="utf-8"))
+
+    def test_parse_trust_refusal_retirement_requires_all_evidence(self) -> None:
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            parse_args(["--trust-refusal-retire", "task.md"])
+        args = parse_args(["--trust-refusal-retire", "--trust-refusal-target", "vlli:0", "--trust-refusal-pane-id", "%42", "--trust-refusal-evidence", "2. No, quit", "--trust-refusal-shell-evidence", "fish", "task.md"])
+        self.assertTrue(args.trust_refusal_retire)
+
+    def test_trust_refusal_retirement_rejects_manager_spoof_and_cross_section_duplicate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "vl_liveness_lit.md"
+            original = task_frontmatter(status="blocked", blocked_on="human", runat="vlli:0", pending_items=("research",), is_manager=False) + "body\n"
+            path.write_text(original, encoding="utf-8")
+            (root / "TODO.md").write_text("current:\nvl_liveness_lit.md vlli:0\n\nhuman pending:\nvl_liveness_lit.md vlli:0\n", encoding="utf-8")
+            args = StatusArgs(root, Path("vl_liveness_lit.md"), "", "", trust_refusal_retire=True, trust_refusal_target="vlli:0", trust_refusal_pane_id="%42", trust_refusal_evidence="x", trust_refusal_shell_evidence="fish")
+            with patch("omo_manager.omo_task_status.close_inert_trust_refused_fish") as close, redirect_stderr(io.StringIO()):
+                self.assertEqual(2, run(args))
+            close.assert_not_called()
+
+    def test_trust_refusal_retirement_final_callback_rejects_task_todo_mutation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "vl_liveness_lit.md"
+            text = task_frontmatter(status="blocked", blocked_on="human", runat="vlli:0", pending_items=("research",), is_manager=True) + "body\n"
+            path.write_text(text, encoding="utf-8")
+            todo = root / "TODO.md"
+            todo.write_text("human pending:\nvl_liveness_lit.md vlli:0\n", encoding="utf-8")
+            args = StatusArgs(root, Path("vl_liveness_lit.md"), "", "", trust_refusal_retire=True, trust_refusal_target="vlli:0", trust_refusal_pane_id="%42", trust_refusal_evidence="x", trust_refusal_shell_evidence="fish")
+            def mutate(**kwargs: object) -> None:
+                path.write_text(text + "mutation\n", encoding="utf-8")
+            with patch("omo_manager.omo_task_status.close_inert_trust_refused_fish", side_effect=mutate) as close, redirect_stderr(io.StringIO()):
+                self.assertEqual(2, run(args))
+            close.assert_called_once()
+
     def test_stop_done_agent_treats_verified_missing_exact_pane_as_stopped(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

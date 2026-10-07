@@ -29,6 +29,7 @@ from omo_manager.omo_blocking import V2_VERSION
 from omo_manager.omo_blocking import v2_enabled
 from omo_manager.omo_codex_stop import Args as StopArgs
 from omo_manager.omo_codex_stop import capture
+from omo_manager.omo_codex_stop import close_inert_trust_refused_fish
 from omo_manager.omo_codex_stop import close_note
 from omo_manager.omo_codex_stop import has_close_note
 from omo_manager.omo_codex_stop import moved_todo_text
@@ -63,6 +64,11 @@ class Args:
     replacement_task: Path | None = None
     stopped_evidence: str = ""
     replacement_pane_evidence: str = ""
+    trust_refusal_retire: bool = False
+    trust_refusal_target: str = ""
+    trust_refusal_pane_id: str = ""
+    trust_refusal_evidence: str = ""
+    trust_refusal_shell_evidence: str = ""
 
 
 class ParsedArgs(argparse.Namespace):
@@ -76,6 +82,11 @@ class ParsedArgs(argparse.Namespace):
     replacement_task: Path | None = None
     stopped_evidence: str = ""
     replacement_pane_evidence: str = ""
+    trust_refusal_retire: bool = False
+    trust_refusal_target: str = ""
+    trust_refusal_pane_id: str = ""
+    trust_refusal_evidence: str = ""
+    trust_refusal_shell_evidence: str = ""
 
 
 def parse_args(argv: list[str]) -> Args:
@@ -94,12 +105,32 @@ shutdown.""",
     _ = parser.add_argument("--replacement-task", type=Path, help="Active replacement task file; required with --finish-replaced-done.")
     _ = parser.add_argument("--stopped-evidence", default="", help="Exact evidence from a prior verified pending-item removal; required with --finish-replaced-done.")
     _ = parser.add_argument("--replacement-pane-evidence", default="", help="Exact text currently visible in the replacement pane; required with --finish-replaced-done.")
+    _ = parser.add_argument("--trust-refusal-retire", action="store_true", help="Close an inert non-human fish pane after exact Codex directory-trust refusal evidence, preserving the blocked task record.")
+    _ = parser.add_argument("--trust-refusal-target", default="", help="Exact task runat target required with --trust-refusal-retire.")
+    _ = parser.add_argument("--trust-refusal-pane-id", default="", help="Exact numeric pane id required with --trust-refusal-retire.")
+    _ = parser.add_argument("--trust-refusal-evidence", default="", help="Exact visible directory-trust refusal text containing `No`; required with --trust-refusal-retire.")
+    _ = parser.add_argument("--trust-refusal-shell-evidence", default="", help="Exact visible inert fish-shell evidence; required with --trust-refusal-retire.")
     _ = parser.add_argument("task_file", type=Path)
     _ = parser.add_argument("status", nargs="?", choices=sorted(TASK_FRONTMATTER_STATUSES))
     _ = parser.add_argument("--blocked-on", default="", help="Required when setting status to `blocked`; optional for `long_running`; removed for other statuses.")
     parsed = parser.parse_args(argv, namespace=ParsedArgs())
-    if parsed.finish_closed_done and parsed.finish_replaced_done:
-        parser.error("--finish-closed-done and --finish-replaced-done are mutually exclusive.")
+    if sum((parsed.finish_closed_done, parsed.finish_replaced_done, parsed.trust_refusal_retire)) > 1:
+        parser.error("finish and trust-refusal modes are mutually exclusive.")
+    if parsed.trust_refusal_retire:
+        if parsed.status not in {None, ""}:
+            parser.error("--trust-refusal-retire does not accept a status.")
+        if not parsed.trust_refusal_target.strip() or not parsed.trust_refusal_pane_id.strip() or not parsed.trust_refusal_evidence.strip() or not parsed.trust_refusal_shell_evidence.strip():
+            parser.error("--trust-refusal-retire requires exact target, pane id, refusal evidence, and shell evidence.")
+        if any((parsed.blocked_on, parsed.session_id, parsed.replacement_task, parsed.stopped_evidence, parsed.replacement_pane_evidence)):
+            parser.error("unrelated lifecycle evidence is not valid with --trust-refusal-retire.")
+        return Args(
+            parsed.root.resolve(), parsed.task_file, "", "",
+            trust_refusal_retire=True,
+            trust_refusal_target=parsed.trust_refusal_target.strip(),
+            trust_refusal_pane_id=parsed.trust_refusal_pane_id.strip(),
+            trust_refusal_evidence=parsed.trust_refusal_evidence.strip(),
+            trust_refusal_shell_evidence=parsed.trust_refusal_shell_evidence.strip(),
+        )
     if parsed.finish_replaced_done:
         if parsed.status not in {None, "", "done"}:
             parser.error("--finish-replaced-done only supports status `done`.")
@@ -127,6 +158,8 @@ shutdown.""",
         parser.error("--session-id is only valid with --finish-closed-done.")
     if parsed.replacement_task is not None or parsed.stopped_evidence or parsed.replacement_pane_evidence:
         parser.error("replacement evidence is only valid with --finish-replaced-done.")
+    if parsed.trust_refusal_target or parsed.trust_refusal_pane_id or parsed.trust_refusal_evidence or parsed.trust_refusal_shell_evidence:
+        parser.error("trust-refusal evidence is only valid with --trust-refusal-retire.")
     return Args(parsed.root.resolve(), parsed.task_file, parsed.status, parsed.blocked_on.strip())
 
 
@@ -645,6 +678,60 @@ def finish_replaced_done(args: Args, path: Path, text: str, before: os.stat_resu
     return metadata.runat
 
 
+def trust_refusal_retire(args: Args, path: Path, text: str, before: os.stat_result) -> None:
+    """Close an inert trust-refused pane without changing the blocked record."""
+    if path.name != "vl_liveness_lit.md" or path.parent != args.root or args.trust_refusal_target != "vlli:0":
+        raise TaskFrontmatterError("trust-refusal retirement is restricted to vl_liveness_lit.md at vlli:0.")
+    metadata = parse_task_metadata(text, args.root)
+    if metadata is None or metadata.version == V2_VERSION or metadata.status != "blocked" or metadata.blocked_on != "human":
+        raise TaskFrontmatterError("trust-refusal retirement requires an unchanged v1 task blocked on `human`.")
+    if not metadata.is_manager:
+        raise TaskFrontmatterError("trust-refusal retirement requires the authorized manager task identity.")
+    if metadata.pending_task_items == ():
+        raise TaskFrontmatterError("trust-refusal retirement requires a nonempty queue.")
+    if metadata.runat != args.trust_refusal_target:
+        raise TaskFrontmatterError("trust-refusal target does not equal the tracked task `runat`.")
+    if args.trust_refusal_target.split(":", 1)[0].startswith("h"):
+        raise TaskFrontmatterError("trust-refusal retirement refuses human-owned targets.")
+    todo = args.root / "TODO.md"
+    if not todo.is_file():
+        raise TaskFrontmatterError("trust-refusal retirement requires TODO.md.")
+    with task_target_lock(args.root, metadata.runat):
+        with ExitStack() as locks:
+            for locked_path in sorted((path, todo), key=lambda candidate: str(candidate)):
+                locks.enter_context(task_file_lock(locked_path))
+            current_before = path.stat()
+            current_text = path.read_text(encoding="utf-8")
+            current_metadata = parse_task_metadata(current_text, args.root)
+            if not same_file_state(before, current_before) or current_text != text or current_metadata != metadata:
+                raise TaskFrontmatterError("task changed while trust-refusal retirement was prepared; retry.")
+            all_rows = [
+                row
+                for row in parse_task_lines(todo)
+                if (args.root / row.task_file).resolve(strict=False) == path
+            ]
+            if len(all_rows) != 1 or all_rows[0].section != "todo:human pending" or all_rows[0].target != metadata.runat:
+                raise TaskFrontmatterError("trust-refusal retirement requires exactly one human-pending row naming the exact tracked target, with no duplicate rows.")
+            def final_eligibility() -> None:
+                latest_text = path.read_text(encoding="utf-8")
+                latest_metadata = parse_task_metadata(latest_text, args.root)
+                latest_rows = [
+                    row for row in parse_task_lines(todo)
+                    if (args.root / row.task_file).resolve(strict=False) == path
+                ]
+                if latest_metadata != metadata or latest_text != current_text or len(latest_rows) != 1 or latest_rows[0].section != "todo:human pending" or latest_rows[0].target != metadata.runat:
+                    raise TaskFrontmatterError("task or TODO eligibility changed before irreversible trust-refusal close.")
+            close_inert_trust_refused_fish(
+                metadata.runat,
+                args.trust_refusal_pane_id,
+                args.trust_refusal_evidence,
+                args.trust_refusal_shell_evidence,
+                before_kill=final_eligibility,
+            )
+            if not same_file_state(current_before, path.stat()):
+                raise TaskFrontmatterError("task changed while trust-refusal pane was being closed; record preserved.")
+
+
 def run(args: Args) -> int:
     target = ""
     session_id = ""
@@ -658,7 +745,9 @@ def run(args: Args) -> int:
             raise BlockingError("v2 task writes are disabled until reviewed migration enablement")
         if initial_metadata is not None and initial_metadata.version != V2_VERSION and v2_enabled(args.root):
             raise BlockingError("v1 task writes are disabled after v2 enablement")
-        if args.finish_replaced_done:
+        if args.trust_refusal_retire:
+            trust_refusal_retire(args, path, text, before)
+        elif args.finish_replaced_done:
             target = finish_replaced_done(args, path, text, before)
             preserved_replacement = True
         elif args.finish_closed_done:
