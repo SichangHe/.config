@@ -165,6 +165,14 @@ BLOCKED_DELIVERY_ITEMS = (
     "Read-only fresh closure audit of /ssd1/sichangheagent/vl_artifacts/fresh_target_selection_2026-08-15_g: verify exact inventory/hashes, authorization byte identity, nine actual query results, no candidates/candidate inventory/frozen verdict, planning-only scope, and modes; return PASS or substantive defects.",
     "Rerun read-only review of corrected /ssd1/sichangheagent/vl_artifacts/fresh_target_selection_2026-08-15_g pre-freeze STOP packet and GATE_STOP_INVENTORY.sha256",
 )
+SOURCE_1033_HALTED_TASK = "vl_gap_reconcile.md"
+SOURCE_1033_HALTED_TARGET = "vl_ctx_recovery_work:0"
+SOURCE_1033_HALTED_MANAGER = "wl:30"
+SOURCE_1033_HALTED_REASON = "reviewed lifecycle helper cannot create targetless TODO custody while preserving historical runat: retirement disabled; normalization requires already-retired empty-queue non-manager worker; worker-only blocked-index reconciliation preserves targets"
+SOURCE_1033_HALTED_ITEMS = (
+    "Complete source-1033 shutdown for vlprograms:0, vl_bugfind_mgr:0, vlpw:0, vlpemsub:0, vl_build_mgr:0, vl_build_mgr:3, vl_build_mgr:4, plus absent descendants vlpw_rank12_prep.md at vlprograms:38 and vl_http_work1.md at vhttpwork1:0, using supported lifecycle operations while preserving unlinked TODO custody.",
+)
+SOURCE_1033_HALTED_CLOSE_NOTE = "(manager closed Codex agent 08-25 12:15 PDT; tmux target `vl_ctx_recovery_work:0`; session_id: `01a03a33-5aa7-7752-ba19-95d74a2910e3`.)"
 VAGUE_STOPPED_HUMAN_WAIT_RE = re.compile(
     r"\A(?:human|human\s+(?:approval|authorization|decision|discussion)|human[- ]pending|direct\s+human\s+discussion|waiting\s+(?:on|for)\s+(?:(?:a|the)\s+)?(?:human|person)(?:'s)?(?:\s+(?:action|answers?|approval|authorization|choice|confirmation|decision|discussion|feedback|follow-?up|guidance|input|repl(?:y|ies)|responses?|reviews?)|\s+to)?)\Z",
     re.IGNORECASE,
@@ -658,6 +666,44 @@ def is_blocked_external_delivery_wait(root: Path, task: TaskLine, state: TaskSta
     return task_path is not None and len(indexed) == 1 and tuple(pending_task_items(task_path, root)) == BLOCKED_DELIVERY_ITEMS and not task_has_pending_marker(task_path)
 
 
+def source_1033_halted_worker_evidence_is_stable(root: Path, task: TaskLine, state: TaskState) -> bool:
+    """Return whether the exact Source-1033 shutdown record remains stable."""
+
+    if (
+        task.task_file != SOURCE_1033_HALTED_TASK
+        or task.section != "todo:previous"
+        or state.status != "blocked"
+        or state.reason != SOURCE_1033_HALTED_REASON
+        or state.target != SOURCE_1033_HALTED_TARGET
+        or state.manager_target != SOURCE_1033_HALTED_MANAGER
+        or state.is_manager
+        or state.tool != "codex"
+        or not same_tmux_target(task.target, state.target)
+    ):
+        return False
+    task_path = resolve_task_path(root, task.task_file)
+    indexed = [linked for linked in parse_task_lines(root / "TODO.md") if resolve_task_path(root, linked.task_file) == task_path]
+    return (
+        task_path is not None
+        and len(indexed) == 1
+        and tuple(pending_task_items(task_path, root)) == SOURCE_1033_HALTED_ITEMS
+        and not task_has_pending_marker(task_path)
+        and SOURCE_1033_HALTED_CLOSE_NOTE in task_body_text(task_path).splitlines()
+    )
+
+
+def is_source_1033_halted_worker_candidate(root: Path, task: TaskLine, state: TaskState) -> bool:
+    """Return whether stable Source-1033 evidence still classifies the target."""
+
+    return source_1033_halted_worker_evidence_is_stable(root, task, state)
+
+
+def is_source_1033_halted_worker(root: Path, task: TaskLine, state: TaskState) -> bool:
+    """Return whether the Source-1033 record's historical target remains absent."""
+
+    return is_source_1033_halted_worker_candidate(root, task, state) and not target_resolves_exactly(state.target)
+
+
 def task_requires_live_target(root: Path, task: TaskLine, state: TaskState) -> bool:
     """Return whether the task's `runat` represents required live ownership."""
 
@@ -665,6 +711,7 @@ def task_requires_live_target(root: Path, task: TaskLine, state: TaskState) -> b
         (task.section == "todo:human pending" and not task.target and state.status == "blocked" and is_recorded_human_wait(state))
         or is_intentionally_absent_historical_human_wait(root, task, state)
         or is_intentionally_absent_bind_path_blocked_worker(root, task, state)
+        or is_source_1033_halted_worker(root, task, state)
     )
 
 
@@ -1207,9 +1254,10 @@ def add_blocked_idle_vl_row(root: Path, task: TaskLine, role: str, rows: list[St
     task's blocked reason attached.
     """
     state_path = resolve_task_path(root, task.task_file)
-    if task_has_pending_marker(state_path):
-        return
     state = scan_task_state(state_path, root) if state_path is not None else None
+    source_1033_path = resolve_task_path(root, SOURCE_1033_HALTED_TASK)
+    if task_has_pending_marker(state_path) and (state_path is None or state_path != source_1033_path):
+        return
     if state is None or state.status != "blocked":
         return
     if not task_owned_by_manager(root, task, manager_target, state_path):
@@ -1229,7 +1277,7 @@ def add_blocked_idle_vl_row(root: Path, task: TaskLine, role: str, rows: list[St
     if target:
         classified = classify_target(task.task_file, target, state.persistent_role, state.status, auto_unstick, role, unstick_by_target, auto_unstick_disabled_reason)
         idle_status = classified.status
-        if idle_status == "running" and not (is_historical_human_wait_candidate(root, task, state) or is_bind_path_blocked_worker_candidate(root, task, state)):
+        if idle_status == "running" and not (is_historical_human_wait_candidate(root, task, state) or is_bind_path_blocked_worker_candidate(root, task, state) or is_source_1033_halted_worker_candidate(root, task, state)):
             return
         if (
             is_recorded_human_wait(state)

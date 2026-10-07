@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from omo_manager.omo_agent_status import Args, TaskFrontmatterError, active_task_targets, classify_task, format_problem_summary, format_summary, is_durable_outstanding_human_question, load_local_env, load_task_state, main, parse_task_lines, parse_task_metadata, persistent_blocked_task_lines, registry_prune, report_output_evidence, scan_task_state, session_records
-from omo_manager.omo_agent_status import BLOCKED_DELIVERY_ITEMS
+from omo_manager.omo_agent_status import BLOCKED_DELIVERY_ITEMS, SOURCE_1033_HALTED_CLOSE_NOTE, SOURCE_1033_HALTED_ITEMS, SOURCE_1033_HALTED_REASON
 from omo_manager.omo_agent_status import SessionRecord, StatusRow, TaskLine
 from omo_manager.omo_codex_status import Args as CodexStatusArgs, PlanPromptRecovery, Report, report_from_lines
 
@@ -3744,6 +3744,137 @@ resolved_task_items: []
                 self.assertEqual({"hvl:3"}, active_task_targets(root))
 
             self.assertIn("missing: task=review.md", out.getvalue())
+
+    def test_problems_only_skips_exact_source_1033_halted_worker(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / "sessions.json"
+            _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+            _ = (root / "TODO.md").write_text("previous:\nvl_gap_reconcile.md vl_ctx_recovery_work:0\n", encoding="utf-8")
+            _ = (root / "vl_gap_reconcile.md").write_text(
+                task_frontmatter(
+                    "blocked",
+                    runat="vl_ctx_recovery_work:0",
+                    managerat="wl:30",
+                    blocked_on=SOURCE_1033_HALTED_REASON,
+                    pending_items=SOURCE_1033_HALTED_ITEMS,
+                )
+                + f"{SOURCE_1033_HALTED_CLOSE_NOTE}\n",
+                encoding="utf-8",
+            )
+            out = StringIO()
+            with patch("omo_manager.omo_agent_status.target_resolves_exactly", return_value=False), patch(
+                "omo_manager.omo_agent_status.inspect", return_value=Report("missing", [])
+            ), redirect_stdout(out):
+                self.assertEqual(0, main(["--root", str(root), "--registry", str(registry), "--problems-only", "--no-auto-unstick"]))
+                self.assertNotIn("vl_ctx_recovery_work:0", active_task_targets(root))
+            self.assertEqual("", out.getvalue())
+
+    def test_problems_only_reports_changed_source_1033_halted_evidence(self) -> None:
+        cases = {
+            "section": ("current", "vl_ctx_recovery_work:0", "wl:30", SOURCE_1033_HALTED_REASON, SOURCE_1033_HALTED_ITEMS, False, "closed"),
+            "target": ("previous", "vl_ctx_recovery_work:1", "wl:30", SOURCE_1033_HALTED_REASON, SOURCE_1033_HALTED_ITEMS, False, "closed"),
+            "manager": ("previous", "vl_ctx_recovery_work:0", "wl:31", SOURCE_1033_HALTED_REASON, SOURCE_1033_HALTED_ITEMS, False, "closed"),
+            "blocker": ("previous", "vl_ctx_recovery_work:0", "wl:30", f"{SOURCE_1033_HALTED_REASON}; changed", SOURCE_1033_HALTED_ITEMS, False, "closed"),
+            "queue": ("previous", "vl_ctx_recovery_work:0", "wl:30", SOURCE_1033_HALTED_REASON, ("changed item",), False, "closed"),
+            "role": ("previous", "vl_ctx_recovery_work:0", "wl:30", SOURCE_1033_HALTED_REASON, SOURCE_1033_HALTED_ITEMS, True, "closed"),
+            "close_note": ("previous", "vl_ctx_recovery_work:0", "wl:30", SOURCE_1033_HALTED_REASON, SOURCE_1033_HALTED_ITEMS, False, "changed"),
+        }
+        for name, (section, target, manager, blocker, items, is_manager, close_state) in cases.items():
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                registry = root / "sessions.json"
+                _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+                _ = (root / "TODO.md").write_text(f"{section}:\nvl_gap_reconcile.md {target}\n", encoding="utf-8")
+                body = f"{SOURCE_1033_HALTED_CLOSE_NOTE}\n" if close_state == "closed" else "(manager closed Codex agent 08-25 12:15 PDT; tmux target `vl_ctx_recovery_work:0`; session_id: `changed`.)\n"
+                _ = (root / "vl_gap_reconcile.md").write_text(
+                    task_frontmatter("blocked", runat=target, managerat=manager, is_manager=is_manager, blocked_on=blocker, pending_items=items) + body,
+                    encoding="utf-8",
+                )
+                out = StringIO()
+                with patch("omo_manager.omo_agent_status.target_resolves_exactly", return_value=False), patch(
+                    "omo_manager.omo_agent_status.inspect", return_value=Report("missing", [])
+                ), redirect_stdout(out):
+                    self.assertEqual(3, main(["--root", str(root), "--registry", str(registry), "--problems-only", "--no-auto-unstick"]))
+                self.assertIn("missing: task=vl_gap_reconcile.md", out.getvalue())
+
+    def test_problems_only_reports_live_source_1033_halted_target(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / "sessions.json"
+            _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+            _ = (root / "TODO.md").write_text("previous:\nvl_gap_reconcile.md vl_ctx_recovery_work:0\n", encoding="utf-8")
+            _ = (root / "vl_gap_reconcile.md").write_text(
+                task_frontmatter("blocked", runat="vl_ctx_recovery_work:0", managerat="wl:30", blocked_on=SOURCE_1033_HALTED_REASON, pending_items=SOURCE_1033_HALTED_ITEMS)
+                + f"{SOURCE_1033_HALTED_CLOSE_NOTE}\n",
+                encoding="utf-8",
+            )
+            out = StringIO()
+            with patch("omo_manager.omo_agent_status.target_resolves_exactly", return_value=True), patch(
+                "omo_manager.omo_agent_status.inspect", return_value=Report("running", ["unexpected work"])
+            ), redirect_stdout(out):
+                self.assertEqual(3, main(["--root", str(root), "--registry", str(registry), "--problems-only", "--no-auto-unstick"]))
+            self.assertIn("blocked_idle: task=vl_gap_reconcile.md", out.getvalue())
+
+    def test_problems_only_reports_pending_source_1033_halted_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / "sessions.json"
+            _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+            _ = (root / "TODO.md").write_text("previous:\nvl_gap_reconcile.md vl_ctx_recovery_work:0\n", encoding="utf-8")
+            _ = (root / "vl_gap_reconcile.md").write_text(
+                task_frontmatter("blocked", runat="vl_ctx_recovery_work:0", managerat="wl:30", blocked_on=SOURCE_1033_HALTED_REASON, pending_items=SOURCE_1033_HALTED_ITEMS)
+                + f"{SOURCE_1033_HALTED_CLOSE_NOTE}\n(pending)\nnew lifecycle evidence\n",
+                encoding="utf-8",
+            )
+            out = StringIO()
+            with patch("omo_manager.omo_agent_status.target_resolves_exactly", return_value=False), patch(
+                "omo_manager.omo_agent_status.inspect", return_value=Report("missing", [])
+            ), redirect_stdout(out):
+                self.assertEqual(3, main(["--root", str(root), "--registry", str(registry), "--problems-only", "--no-auto-unstick"]))
+            self.assertIn("missing: task=vl_gap_reconcile.md", out.getvalue())
+
+    def test_problems_only_reports_pending_and_changed_source_1033_halted_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / "sessions.json"
+            _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+            _ = (root / "TODO.md").write_text("previous:\nvl_gap_reconcile.md vl_ctx_recovery_work:0\n", encoding="utf-8")
+            _ = (root / "vl_gap_reconcile.md").write_text(
+                task_frontmatter(
+                    "blocked",
+                    runat="vl_ctx_recovery_work:0",
+                    managerat="wl:30",
+                    blocked_on=f"{SOURCE_1033_HALTED_REASON}; changed",
+                    pending_items=("changed item",),
+                )
+                + "(manager closed Codex agent 08-25 12:15 PDT; tmux target `vl_ctx_recovery_work:0`; session_id: `changed`.)\n(pending)\nnew lifecycle evidence\n",
+                encoding="utf-8",
+            )
+            out = StringIO()
+            with patch("omo_manager.omo_agent_status.target_resolves_exactly", return_value=False), patch(
+                "omo_manager.omo_agent_status.inspect", return_value=Report("missing", [])
+            ), redirect_stdout(out):
+                self.assertEqual(3, main(["--root", str(root), "--registry", str(registry), "--problems-only", "--no-auto-unstick"]))
+            self.assertIn("missing: task=vl_gap_reconcile.md", out.getvalue())
+
+    def test_problems_only_reports_pending_source_1033_halted_index_alias(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            registry = root / "sessions.json"
+            _ = registry.write_text('{"sessions":[]}', encoding="utf-8")
+            _ = (root / "TODO.md").write_text("previous:\n./vl_gap_reconcile.md vl_ctx_recovery_work:0\n", encoding="utf-8")
+            _ = (root / "vl_gap_reconcile.md").write_text(
+                task_frontmatter("blocked", runat="vl_ctx_recovery_work:0", managerat="wl:30", blocked_on=SOURCE_1033_HALTED_REASON, pending_items=SOURCE_1033_HALTED_ITEMS)
+                + f"{SOURCE_1033_HALTED_CLOSE_NOTE}\n(pending)\nnew lifecycle evidence\n",
+                encoding="utf-8",
+            )
+            out = StringIO()
+            with patch("omo_manager.omo_agent_status.target_resolves_exactly", return_value=False), patch(
+                "omo_manager.omo_agent_status.inspect", return_value=Report("missing", [])
+            ), redirect_stdout(out):
+                self.assertEqual(3, main(["--root", str(root), "--registry", str(registry), "--problems-only", "--no-auto-unstick"]))
+            self.assertIn("missing: task=./vl_gap_reconcile.md", out.getvalue())
 
     def test_problems_only_reports_untracked_pane_reusing_historical_human_pending_runat(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
