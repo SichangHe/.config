@@ -61,6 +61,1331 @@
                 },
                 "rules": [
                     {
+                        "description": "typing streak: ' within 150 ms after a letter is a plain ' (so isn't does not become isn+)",
+                        "manipulators": [
+                            {
+                                "type": "basic",
+                                "description": "' while typing -> plain '",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "typing_streak",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "quote",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "option"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "quote"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ],
+                                    "to_if_canceled": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "a marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "a",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "a"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "b marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "b",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "b"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "c marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "c",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "c"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "d marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "d",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "d"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "e marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "e",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "e"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "f marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "f",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "f"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "g marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "g",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "g"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "h marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "h",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "h"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "i marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "i",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "i"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "j marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "j",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "j"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "k marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "k",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "k"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "l marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "l",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "l"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "m marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "m",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "m"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "n marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "n",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "n"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "o marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "o",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "o"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "p marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "p",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "p"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "q marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "q",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "q"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "r marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "r",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "r"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "s marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "s",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "s"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "t marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "t",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "t"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "u marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "u",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "u"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "v marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "v",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "v"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "w marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "w",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "w"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "x marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "x",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "x"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "y marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "y",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "y"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "z marks typing",
+                                "conditions": [
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    },
+                                    {
+                                        "type": "variable_unless",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "z",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift",
+                                            "caps_lock"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "z"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "typing_streak",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                },
+                                "parameters": {
+                                    "basic.to_delayed_action_delay_milliseconds": 150
+                                }
+                            }
+                        ]
+                    },
+                    {
                         "description": "CapsLock/' to right_control (which does not exist on Mac keyboards), right_control + letters → symbols & controls & numbers.",
                         "manipulators": [
                             {
@@ -741,7 +2066,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 1"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 1"
                                     }
                                 ],
                                 "type": "basic"
@@ -759,7 +2084,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 2"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 2"
                                     }
                                 ],
                                 "type": "basic"
@@ -777,7 +2102,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 3"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 3"
                                     }
                                 ],
                                 "type": "basic"
@@ -795,7 +2120,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 4"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 4"
                                     }
                                 ],
                                 "type": "basic"
@@ -813,7 +2138,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 5"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 5"
                                     }
                                 ],
                                 "type": "basic"
@@ -831,7 +2156,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 6"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 6"
                                     }
                                 ],
                                 "type": "basic"
@@ -849,7 +2174,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 7"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 7"
                                     }
                                 ],
                                 "type": "basic"
@@ -867,7 +2192,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 8"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 8"
                                     }
                                 ],
                                 "type": "basic"
@@ -885,7 +2210,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 9"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 9"
                                     }
                                 ],
                                 "type": "basic"
@@ -903,7 +2228,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 10"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 10"
                                     }
                                 ],
                                 "type": "basic"
@@ -921,7 +2246,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 11"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 11"
                                     }
                                 ],
                                 "type": "basic"
@@ -939,7 +2264,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 12"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 12"
                                     }
                                 ],
                                 "type": "basic"
@@ -957,7 +2282,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 13"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 13"
                                     }
                                 ],
                                 "type": "basic"
@@ -975,7 +2300,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 14"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 14"
                                     }
                                 ],
                                 "type": "basic"
@@ -993,7 +2318,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 15"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 15"
                                     }
                                 ],
                                 "type": "basic"
@@ -1012,7 +2337,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space prev"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus prev"
                                     }
                                 ],
                                 "type": "basic"
@@ -1031,7 +2356,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch last"
+                                        "shell_command": "/usr/local/bin/yabai -m window --focus cycle_prev"
                                     }
                                 ],
                                 "type": "basic"
@@ -1050,7 +2375,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch next"
+                                        "shell_command": "/usr/local/bin/yabai -m window --focus cycle_next"
                                     }
                                 ],
                                 "type": "basic"
@@ -1069,7 +2394,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space next"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus next"
                                     }
                                 ],
                                 "type": "basic"
@@ -1221,7 +2546,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m display 1 --focus 1"
+                                        "shell_command": "/usr/local/bin/yabai -m display --focus 1"
                                     }
                                 ],
                                 "type": "basic"
@@ -1240,7 +2565,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m display 2 --focus 2"
+                                        "shell_command": "/usr/local/bin/yabai -m display --focus 2"
                                     }
                                 ],
                                 "type": "basic"
@@ -1259,7 +2584,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m display 3 --focus 3"
+                                        "shell_command": "/usr/local/bin/yabai -m display --focus 3"
                                     }
                                 ],
                                 "type": "basic"
@@ -1278,7 +2603,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch info"
+                                        "shell_command": "apps=$(/usr/local/bin/yabai -m query --windows app --space | sed -n 's/.*\"app\":\"\\(.*\\)\".*/\\1/p'); n=$(printf '%s\\n' \"$apps\" | grep -c .); s=$(/usr/local/bin/yabai -m query --spaces index --space | grep -o '[0-9][0-9]*'); osascript -e \"display notification \\\"$(printf '%s\\n' \"$apps\" | paste -sd ';' -)\\\" with title \\\"Space $s\\\" subtitle \\\"$n windows\\\"\""
                                     }
                                 ],
                                 "type": "basic"
@@ -1316,7 +2641,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 1 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 1"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 1 && /usr/local/bin/yabai -m space --focus 1"
                                     }
                                 ],
                                 "type": "basic"
@@ -1334,7 +2659,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 2 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 2"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 2 && /usr/local/bin/yabai -m space --focus 2"
                                     }
                                 ],
                                 "type": "basic"
@@ -1352,7 +2677,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 3 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 3"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 3 && /usr/local/bin/yabai -m space --focus 3"
                                     }
                                 ],
                                 "type": "basic"
@@ -1370,7 +2695,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 4 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 4"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 4 && /usr/local/bin/yabai -m space --focus 4"
                                     }
                                 ],
                                 "type": "basic"
@@ -1388,7 +2713,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 5 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 5"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 5 && /usr/local/bin/yabai -m space --focus 5"
                                     }
                                 ],
                                 "type": "basic"
@@ -1406,7 +2731,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 6 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 6"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 6 && /usr/local/bin/yabai -m space --focus 6"
                                     }
                                 ],
                                 "type": "basic"
@@ -1424,7 +2749,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 7 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 7"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 7 && /usr/local/bin/yabai -m space --focus 7"
                                     }
                                 ],
                                 "type": "basic"
@@ -1442,7 +2767,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 8 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 8"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 8 && /usr/local/bin/yabai -m space --focus 8"
                                     }
                                 ],
                                 "type": "basic"
@@ -1460,7 +2785,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 9 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 9"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 9 && /usr/local/bin/yabai -m space --focus 9"
                                     }
                                 ],
                                 "type": "basic"
@@ -1478,7 +2803,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 10 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 10"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 10 && /usr/local/bin/yabai -m space --focus 10"
                                     }
                                 ],
                                 "type": "basic"
@@ -1496,7 +2821,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 11 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 11"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 11 && /usr/local/bin/yabai -m space --focus 11"
                                     }
                                 ],
                                 "type": "basic"
@@ -1514,7 +2839,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 12 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 12"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 12 && /usr/local/bin/yabai -m space --focus 12"
                                     }
                                 ],
                                 "type": "basic"
@@ -1532,7 +2857,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 13 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 13"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 13 && /usr/local/bin/yabai -m space --focus 13"
                                     }
                                 ],
                                 "type": "basic"
@@ -1550,7 +2875,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 14 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 14"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 14 && /usr/local/bin/yabai -m space --focus 14"
                                     }
                                 ],
                                 "type": "basic"
@@ -1568,7 +2893,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 15 && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space 15"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 15 && /usr/local/bin/yabai -m space --focus 15"
                                     }
                                 ],
                                 "type": "basic"
@@ -1587,7 +2912,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space prev && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space prev"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space prev && /usr/local/bin/yabai -m space --focus prev"
                                     }
                                 ],
                                 "type": "basic"
@@ -1631,7 +2956,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space next && EXCLUDE_APPS=zoom.us,VoiceInk,Pindrop ~/.cargo/bin/yabaiswitch space next"
+                                        "shell_command": "/usr/local/bin/yabai -m window --space next && /usr/local/bin/yabai -m space --focus next"
                                     }
                                 ],
                                 "type": "basic"
@@ -1650,7 +2975,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --display 1 && /usr/local/bin/yabai -m display 1 --focus 1"
+                                        "shell_command": "/usr/local/bin/yabai -m window --display 1 && /usr/local/bin/yabai -m display --focus 1"
                                     }
                                 ],
                                 "type": "basic"
@@ -1669,7 +2994,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --display 2 && /usr/local/bin/yabai -m display 2 --focus 2"
+                                        "shell_command": "/usr/local/bin/yabai -m window --display 2 && /usr/local/bin/yabai -m display --focus 2"
                                     }
                                 ],
                                 "type": "basic"
@@ -1688,7 +3013,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --display 3 && /usr/local/bin/yabai -m display 3 --focus 3"
+                                        "shell_command": "/usr/local/bin/yabai -m window --display 3 && /usr/local/bin/yabai -m display --focus 3"
                                     }
                                 ],
                                 "type": "basic"
@@ -1745,7 +3070,7 @@
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --toggle float && osascript -e 'display notification \"toggle window float\" with title \"yabai\"'"
+                                        "shell_command": "/usr/local/bin/yabai -m window --toggle float && f=$(/usr/local/bin/yabai -m query --windows is-floating --window | grep -o 'true\\|false') && osascript -e \"display notification \\\"floating: $f\\\" with title \\\"yabai\\\"\""
                                     }
                                 ],
                                 "type": "basic"

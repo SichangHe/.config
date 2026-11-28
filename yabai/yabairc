@@ -22,7 +22,6 @@ yabai -m config focus_follows_mouse off
 
 ## window placement
 yabai -m config window_placement second_child
-yabai -m config window_topmost off
 yabai -m config window_shadow off
 
 ## opacity
@@ -49,9 +48,12 @@ yabai -m config left_padding 0
 yabai -m config right_padding 0
 yabai -m config window_gap 0
 
+# never auto-focus these apps when switching spaces or cycling windows
+yabai -m config focus_exclude_apps '^(zoom\.us|VoiceInk|Pindrop)$'
+
 # app-specific
-yabai -m rule --add label="Simulator" app="^Simulator$" sticky=on layer=above manage=off
-yabai -m rule --add label="qemu-system-aarch64" app="^qemu-system-aarch64$" layer=above manage=off
+yabai -m rule --add label="Simulator" app="^Simulator$" sticky=on sub-layer=above manage=off
+yabai -m rule --add label="qemu-system-aarch64" app="^qemu-system-aarch64$" sub-layer=above manage=off
 
 echo "yabai configuration loaded.."
 
