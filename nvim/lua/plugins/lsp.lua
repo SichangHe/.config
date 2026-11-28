@@ -207,51 +207,6 @@ return {
 	},
 
 	{
-		"akinsho/flutter-tools.nvim",
-		ft = { "dart" },
-		dependencies = { "stevearc/dressing.nvim", "nvim-lua/plenary.nvim" },
-		config = true,
-	},
-
-	{
-		"ray-x/go.nvim",
-		dependencies = {
-			"ray-x/guihua.lua",
-			"neovim/nvim-lspconfig",
-			"nvim-treesitter/nvim-treesitter",
-		},
-		ft = { "go", "gomod" },
-		opts = {
-			lsp_cfg = true,
-		},
-		build = ':lua require("go.install").update_all_sync()',
-	},
-
-	{
-		"ionide/Ionide-vim",
-		dependencies = { "neovim/nvim-lspconfig" },
-		ft = { "fsharp" },
-	},
-
-	{
-		"glepnir/lspsaga.nvim",
-		event = "VeryLazy",
-		dependencies = { "nvim-tree/nvim-web-devicons" },
-		opts = {
-			lightbulb = {
-				enable_in_insert = false,
-				virtual_text = false,
-			},
-			symbol_in_winbar = {
-				enable = false,
-			},
-			ui = {
-				border = "none",
-			},
-		},
-	},
-
-	{
 		"neovim/nvim-lspconfig",
 		lazy = false,
 		opts = function(_, opts)
