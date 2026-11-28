@@ -2,12 +2,6 @@ U = require("util")
 
 return {
 	{
-		"numToStr/Comment.nvim",
-		event = "VeryLazy",
-		config = true,
-	},
-
-	{
 		"ziontee113/icon-picker.nvim",
 		event = "InsertEnter",
 		dependencies = { "stevearc/dressing.nvim" },
