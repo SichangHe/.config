@@ -53,7 +53,7 @@
   "nvim-web-devicons": { "branch": "master", "commit": "8dcb311b0c92d460fac00eac706abd43d94d68af" },
   "nvim_inline_image": { "branch": "main", "commit": "36933cbc10d7da5a51fca24fce48159cd95e20e2" },
   "nvim_omnigent": { "branch": "main", "commit": "1af727784a8a81c455cceb9a3b5a3cf69b39de99" },
-  "nvim_zulip": { "branch": "main", "commit": "799d2557aba9b19db3d39b7c3e4f222959a52a15" },
+  "nvim_zulip": { "branch": "main", "commit": "eddce6b5d0d6641580763e2f6574e243623a2de1" },
   "onedark.nvim": { "branch": "master", "commit": "213c23ae45a04797572242568d5d51937181792d" },
   "otter.nvim": { "branch": "main", "commit": "50d2f22998eab05f410ba8c6499f1637699f2505" },
   "plenary.nvim": { "branch": "master", "commit": "b9fd5226c2f76c951fc8ed5923d85e4de065e509" },
