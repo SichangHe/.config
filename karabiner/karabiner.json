@@ -61,7 +61,7 @@
                 },
                 "rules": [
                     {
-                        "description": "typing streak: ' within 150 ms after a letter is a plain ' (so isn't does not become isn+)",
+                        "description": "typing streak: ' within 150 ms after a letter is a plain ' (so isn't does not become isn+); space/return/tab end the streak",
                         "manipulators": [
                             {
                                 "type": "basic",
@@ -108,6 +108,96 @@
                                 "parameters": {
                                     "basic.to_delayed_action_delay_milliseconds": 150
                                 }
+                            },
+                            {
+                                "type": "basic",
+                                "description": "tab ends typing streak",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "typing_streak",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "tab",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 0
+                                        }
+                                    },
+                                    {
+                                        "key_code": "tab"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "description": "return_or_enter ends typing streak",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "typing_streak",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "return_or_enter",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 0
+                                        }
+                                    },
+                                    {
+                                        "key_code": "return_or_enter"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "description": "spacebar ends typing streak",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "typing_streak",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "spacebar",
+                                    "modifiers": {
+                                        "optional": [
+                                            "shift"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "typing_streak",
+                                            "value": 0
+                                        }
+                                    },
+                                    {
+                                        "key_code": "spacebar"
+                                    }
+                                ]
                             },
                             {
                                 "type": "basic",
