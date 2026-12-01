@@ -43,6 +43,7 @@ AGENTS_MD_URL = "https://raw.githubusercontent.com/SichangHe/sichanghe.github.io
 INSTRUCTIONS_URL = "https://raw.githubusercontent.com/SichangHe/sichanghe.github.io/refs/heads/main/src/notes/automation_software/agent_instructions"
 ENV_FILE = Path(__file__).resolve().parent / ".env"
 FETCH_TIMEOUT_S = 10
+LOCAL_FILE = Path.home() / ".config" / "getagentsmd_local.md"
 CACHE_DIR = Path(gettempdir()) / f"getagentsmd-cache-{getuid()}"
 CACHE_FILE = CACHE_DIR / "AGENTS.md"
 FALLBACK_NOTICE = (
@@ -79,6 +80,12 @@ def rendered_agents_md(remote_text: str) -> str:
     notes_dir = load_env_var("NOTES_DIR")
     if notes_dir:
         output = f"{output}The human's notes are at {notes_dir}, for you reference\n"
+    try:
+        local = LOCAL_FILE.read_text()
+    except (FileNotFoundError, OSError, UnicodeDecodeError):
+        local = ""
+    if local:
+        output = f"{output}\n# This machine only ({LOCAL_FILE})\n\n{local}"
     return output
 
 

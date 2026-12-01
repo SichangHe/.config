@@ -1,0 +1,1 @@
+- before starting any heavy job (multi-core or over ~10 min CPU): read `/ssd1/sichangheagent/compute_control/agent_rules.md`
