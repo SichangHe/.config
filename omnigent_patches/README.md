@@ -28,3 +28,14 @@
   - Hermes confirmation uses a real SQLite message row; Devin keeps its visible queue without additional submits
   - the log prints installed package version and every imported bridge file path
   - private tmux sockets prevent interference with user sessions
+
+## message timeline (Nov 29)
+- latency-timing patch verified still installed in `omnigent_021` (`runtime/latency_log.py`, `latency` records in the server log)
+- `message_timeline.py [DAYS] [SINCE_ISO]` joins amh events (zulip pickup, delivery started, dispatch finished), server session SSE (status running/idle, first output) and reply times (`amh-actions.log`, amhd.log) per human message; metadata only
+- amhd.log now also logs `Zulip intake (human, guest, agent posts ms: [...])` and `Zulip push:` wake/failure lines; rate-limit errors name the call and this process's calls in the last minute
+
+# Codex model/list log size
+
+- `omnigent-codex-model-list-log-once.patch`: the runner logged a full traceback on every failed Codex-native model/list retry (~169k per log, ~4.5G/day in `~/.omnigent/logs`); now one line with the error
+  - apply from the installed package's parent directory: `patch -p1 --forward < PATCH_FILE`
+  - takes effect in runners started after it

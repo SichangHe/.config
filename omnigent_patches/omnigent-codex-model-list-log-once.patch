@@ -1,0 +1,14 @@
+--- a/omnigent/runner/model_option_routes.py	2026-12-10 13:50:45.107618411 -0800
++++ b/omnigent/runner/model_option_routes.py	2026-12-10 13:50:45.127618956 -0800
+@@ -138,9 +138,9 @@
+             )
+         except Exception as exc:  # surface Codex app-server failures to AP.
+             _logger.warning(
+-                "Codex-native model/list failed for session=%s",
++                "Codex-native model/list failed for session=%s: %r",
+                 session_id,
+-                exc_info=True,
++                exc,
+                 extra={"session_id": session_id},
+             )
+             return JSONResponse(

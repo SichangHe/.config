@@ -1,0 +1,79 @@
+# server latency timing
+(authored by agents unless marked 🧑)
+
+- 🧑 "Log all the steps. Time stamps and things like that to debug which steps took the time."
+- installed stock package `omnigent/runtime/latency_log.py`
+  - ASGI middleware records session events/stream arrival, complete request body, response headers, first body, completion, handler exit
+  - UTC epoch nanoseconds align processes; monotonic timestamps measure elapsed time
+  - request UUID joins HTTP and runner dispatch/ack records
+  - first body on a stream may be metadata, not first assistant content
+- `server/app.py` installs middleware
+- `server/routes/sessions/routes_events.py` records runner dispatch start and acknowledgement
+- `server/routes/_sessions/orchestration.py` records runner lifecycle events
+  - persistent relay explicitly clears inherited request UUID to avoid attributing later turns to the first request
+  - session and available response/item IDs join lifecycle events; concurrent turns require explicit IDs, not timestamp proximity
+  - text deltas excluded from duplicate lifecycle log
+- user server service drop-in `latency.conf` enables existing `OMNIGENT_SSE_LOG_TO_FILE`
+  - session SSE JSONL files record publication timestamps, event names and safe IDs
+  - publication is not proof of browser receipt or rendering
+- records contain metadata only, no prompt, response text or credentials
+- `summarize_latency.py` reads at most 10 MB of the latest process log
+  - joins completed arrival/dispatch/ack records by request UUID and lists ten slowest
+  - incoming decimal `X-Amh-Zulip-Message-Id` is recorded at arrival
+  - response `X-Omnigent-Timing-Id` returns the server request UUID for the AMH join
+- server logs are under `~/.omnigent/logs/server`
+  - process log contains `latency` records
+  - per-session `*-sse.jsonl` contains response/tool lifecycle events
+- activation is server-only restart; host/agent processes remain separate
+- installed package changes must be reapplied after package upgrade
+- observation Nov 8 after activation
+  - 21:35 shared timeline reproduced 20-message post-to-queue median 17.70 s / p90 64.49 s
+  - AMH owner reports five-second polling interval; serial watcher phase timing is under investigation, not yet a proven cause
+  - AMH correlation activation reported at 21:34:58; no newer human-manager delivery seen in first check
+  - phase instrumentation activated by AMH owner at 21:36:56; first archive phase 7199.9 ms before intake, a startup/daily observation rather than a steady-state explanation
+  - AMH owner measured two serial IMAP phases of 25530.4 and 25581.8 ms before Zulip intake
+  - owner reports reviewed fix `a5f0088` activated 21:39:10: separate IMAP thread/connections preserve durable queue and delivery semantics
+  - post-fix human pickup latency remains unmeasured until a real correlated delivery; request notifications also measured 6107.3–7145.3 ms and remain under investigation
+  - first exact post-fix join verified: Zulip 638618118 -> request 535f8624aeff4637a45b159b7036b552
+    - source timestamp 21:39:19 (whole seconds); poll start 21:39:29.914; pickup 21:39:32.423
+    - delivery start 21:39:37.561; HTTP dispatch 41.35 ms; server arrival-to-ack 38.36 ms
+    - approximately 13.42 s post-to-pickup plus 5.14 s pickup-to-delivery-start; local HTTP dispatch is a small fraction
+    - previous 5054.7 ms notification phase combined request-state updates and notification delivery; attribution to notification sending alone is unproven
+    - single sample verifies correlation and remaining watcher delay, not a before/after distribution improvement
+  - AMH owner reports reviewed reorder `69bcfe4` active 21:41:03: state updates remain first, pending message delivery now precedes notifications
+    - separate state-update and notification phase logs will measure remaining delay; steady-state post-change human sample pending
+    - steady-state IDs 638624928 / 638625013: source-to-pickup approximately 8.000/8.967 s; pickup-to-delivery-start 1.563/4.890 s; HTTP dispatch 41.98/37.57 ms
+    - owner correlated state-update phases 1477.0/4807.1 ms, leaving only 86/83 ms of those pickup-to-start gaps; notifications ran after delivery
+    - requested finer actual-Rust timing for lock acquisition, import/export repair, and dependency computation; no attribution among these yet
+    - AMH owner reports Rust diagnostic `e03be06` active 22:38:01
+      - exact 22:38:12 record: `acquire_ms=1968.232 import_ms=285.588 export_ms=820.216 dependencies_ms=149.843`
+      - exact 22:38:23 record: `acquire_ms=0.042 import_ms=339.669 export_ms=881.462 dependencies_ms=0.745`
+      - second cycle isolates routine import/export as dominant; first also shows acquisition delay, not a distribution estimate
+      - owner asked to optimize measured repair/export costs while preserving recovery and external-edit behavior, then verify subsequent cycles
+      - owner reports reviewed fix `84ced5e` active 22:40:10: SQLite `json_object/json(data)` renders event export without per-event Rust decoding/re-encoding; full repair and external-edit import retained
+      - owner-reported export timings: before 22:39:50 `860.870ms`; after 22:40:33/35/37 `607.946/608.251/614.919ms`
+      - approximately 250 ms less export work in these cycles; after-change imports 267.873–291.079 ms, dependencies 144.417–153.084 ms, acquisition 0.021–0.037 ms
+      - startup acquisition still 1847 ms; no end-to-end improvement or percentile established by these phase samples
+    - independently joined post-export-change deliveries from AMH SQLite events and server UUID records
+      - 23:13 Zulip `638630229`, UUID `e5f30b24b0be4bbca3df3256c55d2563`: source-to-pickup approximately 7.031 s, pickup-to-delivery-start 1.246 s, HTTP 44.894 ms, server arrival-to-runner-ack 41.174 ms
+      - 23:14 Zulip `638630379`, UUID `fecc1a58206148ca8d85e879949e25e0`: source-to-pickup approximately 8.531 s, pickup-to-delivery-start 2.217 s, HTTP 74.000 ms, server arrival-to-runner-ack 68.046 ms
+      - watcher-side delay remains seconds while local dispatch is tens of milliseconds; two samples do not establish before/after percentiles or full reply latency
+      - independently checked `amh-watch.log`: 23:13:32 `acquire_ms=0.018 import_ms=281.969 export_ms=738.912 dependencies_ms=145.257`; state phase 1166.5 ms accounts for all but 79 ms of pickup-to-start
+      - 23:14:20 `acquire_ms=1042.842 import_ms=277.934 export_ms=663.135 dependencies_ms=151.772`; state phase 2136.1 ms accounts for all but 81 ms
+      - second sample has about 1.04 s acquisition delay; both retain roughly 0.94–1.02 s import/export work, with intake phases 2043.6/1988.9 ms
+      - Nov 9 00:24 Zulip `638645036`, UUID `a4731dfbdaed4cfabea0df439ecc0a45`: source-to-pickup approximately 6.648 s, pickup-to-start 3.665 s, HTTP 42.664 ms, server arrival-to-runner-ack 39.792 ms
+      - exact watcher split: `acquire_ms=2484.729 import_ms=281.530 export_ms=664.701 dependencies_ms=148.866`; state phase 3580.6 ms leaves approximately 84 ms of pickup-to-start unexplained
+      - acquisition delay dominates this sample; import/export remains approximately 946 ms; owner follow-up evidence retained here, no notification sent on automatic reminder
+      - next four Nov 9 samples `638645128/638645224/638645349/638645856`: pickup-to-start 1.258/1.284/2.923/1.284 s; HTTP 37.030/189.234/40.555/40.438 ms
+      - `638645224` additionally waits 1.869 s between delivery-start and dispatch-start; cause not yet isolated
+      - 00:25:49 state split `acquire_ms=1709.694 import_ms=285.013 export_ms=675.587 dependencies_ms=151.129` explains 2821.9 ms of the 2923.3 ms pickup-to-start gap
+      - 00:24:55 and 00:28:01 acquisition both 0.018 ms, state phases 1176.6/1202.0 ms; latest lock-wait log entry remains Nov 8 22:38, so no holder attribution for shorter waits
+    - owner reports post-reorder state updates about 1.3 s (one 4.39 s), notifications about 1.3 s
+    - Markdown-export repair on store lock and task-state scanning are candidate costs, not isolated causes; do not attribute combined phase duration solely to HTTP notifications
+  - server bounded-tail check at 21:37 contained 69 complete dispatches, no Zulip-correlated arrivals yet
+  - slowest server sample 5275.6 ms was runner startup/reconnection: 5168.5 ms before dispatch and 107.1 ms dispatch acknowledgement
+  - owners: AMH maintenance measures pickup/dispatch; terminal_viz joins voice timeline; quota_support owns server/proxy timing
+  - two actual message dispatches: predispatch 374/578 ms; runner acknowledgement 120/367 ms
+  - this sample does not establish every turn's latency or isolate model time from tool time
+  - earlier proxy measurement: no throttle queue wait, Codex total requests median 5.55 s / p95 33.33 s, Claude median 2.47 s / p95 6.41 s
+  - fixed earlier priority oscillation on failed quota reads; not proven to explain the full latency complaint
