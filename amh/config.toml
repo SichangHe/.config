@@ -25,6 +25,7 @@ stream_id = 642517
 urgent_stream = "urgent"
 # 🧑 "I said I don't want it to go though SSH, but use Zulip": agents on other machines post here, topic = receiving task
 agent_stream = "amh-agents"
+own_intake_machines = "jams-amh"
 
 # The model and effort each tool starts with. `manager_model` and `manager_effort` apply to managers when set.
 [launch.claude]
