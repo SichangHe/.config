@@ -1,1 +1,2 @@
 - before starting any heavy job (multi-core or over ~10 min CPU): read `/ssd1/sichangheagent/compute_control/agent_rules.md`
+- Before any agent runs a significant task or triggers a pop-up, ask the human first.
