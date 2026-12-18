@@ -6,23 +6,27 @@ transport = "zulip"
 # 🧑 "Make Codex use Sol low by default now and allow directly messaging the human"
 writers = "claude,codex"
 
-# 🧑 (via the manager) "Pin the allowlist by task file, not session, so restarts don't break it"
-[human.writer_tasks]
-terra_trial = "codex:gpt-6.1-terra"
-dw_paper_prune = "codex:gpt-6-sol"
-
 [manager]
 # 🧑 "Allow Astra to message me, and shift management work from Claude to it" (Oct 24)
-tools = "claude,codex"
+tools = "claude"
+
+# 🧑 "I heard that inbox triage was paused, which caused our inbox watch to break. This should never have happened."
+# amh agent hold refuses these (and the main manager), whoever asks; `prefix*` allowed
+[hold]
+never = "inbox_triage.md, disk_watch.md, stock_news_watch.md, watch_err_email.md, human_mgr.md, main_manager.md, amh_maintenance.md, amh_multimachine.md, guest_*, hees_*"
 
 [zulip]
 # each machine names its own bot login in its env.toml (`zulip.env_file`); docs: agent_managers docs/machine-setup.md
 # the main machine takes the human's messages, email, and jobs
-main_bot = "a-bot@shagent.zulipchat.com"
+main_bot = "oak-amh-bot@shagent.zulipchat.com"
 human_id = 1212497
 stream_id = 642517
+# 🧑 "There should be an. or emergency channel or or urgent channel in A M H": `amh tell human --urgent` posts here, topic = task
+urgent_stream = "urgent"
 # 🧑 "I said I don't want it to go though SSH, but use Zulip": agents on other machines post here, topic = receiving task
 agent_stream = "amh-agents"
+# 🧑 "Assume all agents on exxact is permanently dead": no delivery to or revival of machine a's agents
+retired_machines = "a"
 
 # The model and effort each tool starts with. `manager_model` and `manager_effort` apply to managers when set.
 [launch.claude]
@@ -31,9 +35,9 @@ effort = "low"
 
 [launch.codex]
 # 🧑 "Make Codex use Sol low by default now and allow directly messaging the human"
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 effort = "low"
-manager_model = "gpt-6.1-sol"
+manager_model = "gpt-6.2-sol"
 manager_effort = "low"
 
 [launch.cursor]
@@ -60,7 +64,7 @@ claude_idle_s = 14400
 # 🧑 "There is a \"This Week in Rust\" email in my mailbox, which should have been automatically dispatched to pb agents to be converted to pb news as applicable and marked read"
 [mail_route.pb_twir]
 from = "twir@rust-lang.org"
-to = "stock_news_watch.md"
+to = "oak_stock_news.md"
 disposition = "read"
 
 # 🧑 daily literature review, one paper per day; wakes its worker each morning.
@@ -99,8 +103,13 @@ research_study_mgr = "/home/sichangheagent/.local/state/amh/report_sink_research
 
 # 🧑 "I want those threads to be monitored so that I can just directly reply back in those threads. To do certain tasks." (pb-digest, to pb_support)
 # Report topics not listed here go to stock_news_watch.md.
+# 🤖 verus_learning.md: the human wants Verus quiz questions "in a dedicated channel"; a task's own channel, topic = task tag, replies back to it
+[zulip.task_streams]
+verus_quiz = "verus-quiz"
+
 [zulip.report_owners]
-"pb digest" = "inbox_triage.md"
+# 🤖 amh_maintenance.md (Dec 18): inbox_triage.md retired with Exxact; oak_inbox_triage.md is its successor
+"pb digest" = "oak_inbox_triage.md"
 
 # 🧑 "All GH emails should be handled by agents"; owner named by human_mgr.md on 2026-11-09
 
@@ -109,7 +118,7 @@ research_study_mgr = "/home/sichangheagent/.local/state/amh/report_sink_research
 # 🧑 "Things I should answer should remain." (2026-11-19, via main manager): people's GitHub mail stays in the inbox; bot/CI mail is still trashed.
 [mail_route.github]
 from = "notifications@github.com"
-to = "mail_route_infra.md"
+to = "oak_mail_route_infra.md"
 priority = 100
 disposition = "keep"
 
@@ -117,7 +126,7 @@ disposition = "keep"
 [mail_route.github_bot_comment]
 from = "notifications@github.com"
 body = "[bot] left a comment"
-to = "mail_route_infra.md"
+to = "oak_mail_route_infra.md"
 priority = 120
 disposition = "trash"
 
@@ -125,14 +134,14 @@ disposition = "trash"
 [mail_route.github_ci_unowned]
 from = "notifications@github.com"
 subject = "Run failed:"
-to = "mail_route_infra.md"
+to = "oak_mail_route_infra.md"
 priority = 110
 disposition = "trash"
 
 
 [mail_route.github_noreply]
 from = "noreply@github.com"
-to = "mail_route_infra.md"
+to = "oak_mail_route_infra.md"
 priority = 100
 disposition = "keep"
 
@@ -141,16 +150,18 @@ disposition = "keep"
 mailbox = "human"
 from = "notifications@github.com"
 subject = "[SichangHe/TeamTypeV] Run failed:"
-to = "tt_steer.md"
+to = "oak_tt_steer.md"
 priority = 200
 disposition = "trash"
 
 # 🤖 requested via main manager (omnigent://883e02f23b99408da8bc392842b89042): CI failures go straight to their owners
+# 🤖 mail_route_infra.md 2026-12-01: GitHub repos renamed mac_stt -> works-stt, mac_tts -> works-tts
+# 🤖 main manager 2026-12-01: works-stt is owned by max_stt.md; all its CI failures go there
 [mail_route.mac_stt_ci_failed]
 mailbox = "human"
 from = "notifications@github.com"
-subject = "[SichangHe/mac_stt] Run failed:"
-to = "eng_tasks_mgr.md"
+subject = "[SichangHe/works-stt] Run failed:"
+to = "oak_max_stt.md"
 priority = 200
 disposition = "trash"
 
@@ -158,8 +169,8 @@ disposition = "trash"
 [mail_route.mac_tts_ci_failed]
 mailbox = "human"
 from = "notifications@github.com"
-subject = "[SichangHe/mac_tts] Run failed:"
-to = "terminal_viz.md"
+subject = "[SichangHe/works-tts] Run failed:"
+to = "mac_terminal_viz.md"
 priority = 200
 disposition = "trash"
 
@@ -167,7 +178,7 @@ disposition = "trash"
 mailbox = "human"
 from = "notifications@github.com"
 subject = "[SichangHe/mdbook_katex_css_download] Run failed:"
-to = "gh_mdbook_ci.md"
+to = "oak_gh_mdbook_ci.md"
 priority = 200
 disposition = "trash"
 
@@ -175,7 +186,7 @@ disposition = "trash"
 mailbox = "human"
 from = "notifications@github.com"
 subject = "[SichangHe/sichanghe.github.io] Run failed:"
-to = "gh_mdbook_ci.md"
+to = "oak_gh_mdbook_ci.md"
 priority = 200
 disposition = "trash"
 
@@ -186,7 +197,7 @@ mailbox = "human"
 from = "notifications@github.com"
 subject = "--"
 body = "Repository: SichangHe/"
-to = "vl_catchup.md"
+to = "oak_vl_catchup.md"
 priority = 150
 disposition = "trash"
 
@@ -195,7 +206,7 @@ disposition = "trash"
 mailbox = "human"
 from = "notifications@github.com"
 subject = "[SichangHe/teamtype--teamtype]"
-to = "tt_steer.md"
+to = "oak_tt_steer.md"
 priority = 180
 disposition = "keep"
 
@@ -204,6 +215,73 @@ disposition = "keep"
 mailbox = "human"
 from = "notifications@github.com"
 subject = "[SichangHe/teamtype--teamtype] Run failed:"
-to = "tt_steer.md"
+to = "oak_tt_steer.md"
 priority = 190
 disposition = "trash"
+
+# 🤖 from mail_route_infra.md: amh's own CI failures go straight to amh_maintenance.md
+[mail_route.agent_manager_ci_failed]
+mailbox = "human"
+from = "notifications@github.com"
+subject = "[SichangHe/agent_manager] Run failed:"
+to = "amh_maintenance.md"
+priority = 200
+disposition = "trash"
+
+# 🤖 voice-core CI belongs to mac_terminal_viz.md (oak_main_manager: "only mac_terminal_viz.md (on the Mac) develops nvim_zulip and the zulip-voice core"); reaches the Mac through the agents' channel
+[mail_route.agent_manager_voice_ci_failed]
+mailbox = "human"
+from = "notifications@github.com"
+subject = "[SichangHe/agent_manager] Run failed: voice-core"
+to = "mac_terminal_viz.md"
+priority = 210
+disposition = "trash"
+
+
+# quota_support.md Nov26: human "the duck.com account is $100, the other 2 are $200"; key-to-account mapping unknown, human Nov27 "only 200 + 100", USC gets none; claude-1+3 share one Anthropic org, claude-2 another; Console Nov27: claude-1+3 org b6f9bdca = gmail "Steven’s Individual Org", $200 prepaid (100 each); claude-2 org 1bbfbe90 = the other ($100)
+[quota.apikey.claude-1]
+monthly_usd = 100
+[quota.apikey.claude-2]
+monthly_usd = 100
+[quota.apikey.claude-3]
+monthly_usd = 100
+
+# 🤖 mail_route_infra.md: shioyek CI failures go to coyak_fix.md (owns the shioyek fixes)
+[mail_route.shioyek_ci_failed]
+mailbox = "human"
+from = "notifications@github.com"
+subject = "[SichangHe/shioyek] Run failed:"
+to = "oak_coyak_fix.md"
+priority = 200
+disposition = "trash"
+
+# 🤖 mail_route_infra.md: latex_live_preview CI failures go to latex_live_preview.md
+[mail_route.latex_live_preview_ci_failed]
+mailbox = "human"
+from = "notifications@github.com"
+subject = "[SichangHe/latex_live_preview] Run failed:"
+to = "oak_latex_preview.md"
+priority = 200
+disposition = "trash"
+
+[quota]
+# quota_support.md Nov27: human "Is there a way to just drain them?" -> 0 Nov27 16:xx: keys refuse any request identifying as Claude Code (CC system prompt or CC headers) with "credit balance is too low"; plain API calls work; all agent traffic is Claude Code, so keys only add ~1 s refusals
+# human Nov28: "Whatever you do, just make sure you use them up at the end" (keys fixed by proxy_broken.md with cloak mode uncloak); keys first until month end
+apikey_late_days = 5
+
+# 🤖 mail_route_infra.md: nvim_zulip CI failures go to terminal_viz.md (builds the Neovim Zulip plugin)
+[mail_route.nvim_zulip_ci_failed]
+mailbox = "human"
+from = "notifications@github.com"
+subject = "[SichangHe/nvim_zulip] Run failed:"
+to = "mac_terminal_viz.md"
+priority = 200
+disposition = "trash"
+
+# 🤖 oak_mail_route_infra.md 2026-12-12: Google Scholar Alerts go straight to oak_vl_lit_dig.md (previously relayed by a PB agent to exxact vl_lit_dig.md via scholar_discoveries_for_queue.md)
+[mail_route.scholar_alerts]
+mailbox = "human"
+from = "scholaralerts-noreply@google.com"
+to = "oak_vl_lit_dig.md"
+priority = 100
+disposition = "read"
