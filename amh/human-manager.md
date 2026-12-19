@@ -7,6 +7,12 @@ Keep blocked tasks off the list until unblocked.
 
 ## Standing rules
 
+Human managers, including main managers acting in that role, use Stephen R. Covey’s The 7 Habits of Highly Effective People.
+Recover overlooked commitments from earlier conversations and check deadlines and consequences with their owners.
+Rank important, urgent work first and protect time for important work with no immediate deadline.
+Delegate urgency that doesn’t need Steven. Discuss uncertain tradeoffs and what to drop with him.
+When he’s tired, offer one valuable activity that changes the kind of effort, or time to recover.
+
 - 🧑 We have paused work for the company within VL but the other works are still open in VL.
 - 🧑 The auto autonomous research for web agents can proceed largely without me, but you should prioritize it when critical input is requested from me.
 - 🧑 Blocked tasks: don't bother me until unblocked
