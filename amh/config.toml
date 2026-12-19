@@ -36,9 +36,10 @@ effort = "low"
 
 [launch.codex]
 # 🧑 "Make Codex use Sol low by default now and allow directly messaging the human"
-model = "gpt-6.2-sol"
+# 🧑 Dec 14 "Regarding the GPT six point three Astra. Let's switch our Codex agents over. After upgrading Codex"; Dec 15 "Btw let's use 6.3 Astra"
+model = "gpt-6.3-astra"
 effort = "low"
-manager_model = "gpt-6.2-sol"
+manager_model = "gpt-6.3-astra"
 manager_effort = "low"
 
 [launch.cursor]
