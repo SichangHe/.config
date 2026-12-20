@@ -1,6 +1,10 @@
 # Settings of amh that are the same on every machine; committed.
 # Machine-local settings (where the work logs are, addresses, passwords) live in env.toml under the state folder.
 
+# 🧑 "AMH should allow each machine to have its own main manager ... Simply just allow multiple main managers ... if one of them fails, it would just randomly forward that message to another main manager"
+# Every machine's main manager; each machine's own is its env.toml main_manager.
+main_managers = "oak_main_manager.md, mac_main_manager.md, nslm1_manager.md, exxact_main_manager.md"
+
 [human]
 transport = "zulip"
 # 🧑 "Make Codex use Sol low by default now and allow directly messaging the human"
