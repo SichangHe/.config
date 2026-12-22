@@ -8,3 +8,7 @@ The disk check queries filesystem counters with df every 15 minutes. It does not
 ## Reviewed files and SHA-256 prefixes
 
 - disk_watch/check.sh  f4fa993440b9d097
+
+## Mac checks
+
+2026-12-22 (421e034): Claude model change: one short CLI prompt from an empty directory, one config edit and sequential local API updates with metadata-only checks. One existing runner at a time; no build, bulk history or parallel launches.
