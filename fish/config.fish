@@ -4,6 +4,7 @@ if test -e '/nix/var/nix/profiles/default/etc/profile.d/nix-daemon.fish'
 else if test -e "$HOME/.nix-profile/etc/profile.d/nix.fish"
     source "$HOME/.nix-profile/etc/profile.d/nix.fish"
 end
+set -gx NIXPKGS_ALLOW_UNFREE 1
 
 # proxy
 # source ~/.config/fish/proxy.fish
@@ -62,8 +63,9 @@ end
 # default editor
 set -gx EDITOR nvim
 
-# white theme for bat
+# white theme for bat and moar
 set -gx BAT_THEME GitHub
+set -gx MOAR --style=github
 
 # fzf use fd
 set -gx FZF_DEFAULT_COMMAND 'fd -H --strip-cwd-prefix -E ".git"'
@@ -73,6 +75,9 @@ if type -q sccache
     set -gx RUSTC_WRAPPER sccache
 end
 
+# Rustc target native cpu.
+set -gx RUSTFLAGS "$RUSTFLAGS -C target-cpu=native"
+
 # Cargo use Git CLI.
 set -gx CARGO_NET_GIT_FETCH_WITH_CLI true
 
@@ -81,3 +86,19 @@ set -gx DOTNET_CLI_TELEMETRY_OPTOUT true
 
 # Less no animation
 set -gx LESS -XF
+
+if type -q moar
+    set -gx PAGER moar
+end
+
+# uv
+if type -q uv
+    uv generate-shell-completion fish | source
+end
+if type -q uvx
+    uvx --generate-shell-completion fish | source
+end
+
+if type -q zellij
+    zellij setup --generate-completion fish | source
+end

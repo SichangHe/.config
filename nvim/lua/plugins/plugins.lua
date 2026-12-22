@@ -21,10 +21,12 @@ return {
 		},
 	},
 
-	{
-		"ryleelyman/latex.nvim",
+    -- NOTE: broken after treesitter update
+	--[[ {
+		"SichangHe/robbielyman--latex.nvim",
+		branch = "fix-get-node-range-null",
 		opts = {},
-	},
+	}, ]]
 
 	{
 		"iamcco/markdown-preview.nvim",
@@ -72,6 +74,14 @@ return {
 	},
 
 	{
+		"folke/snacks.nvim",
+		opts = {
+			bigfile = { enabled = true },
+			quickfile = { enabled = true },
+		},
+	},
+
+	{
 		"lervag/vimtex",
 		-- Old: Help article: <https://www.ejmastnak.com/tutorials/vim-latex/pdf-reader/#refocus-nvim-macos-inverse>.
 		-- Sioyek documentation: <https://sioyek-documentation.readthedocs.io/en/latest/usage.html#synctex>.
@@ -84,6 +94,7 @@ return {
 
 	{
 		"ojroques/nvim-osc52",
+        event = "BufReadPost",
 		opts = function()
 			require("osc52").setup({
 				tmux_passthrough = true,

@@ -43,53 +43,7 @@ local servers = {
 			end
 		end,
 	},
-	mdbook_ls = {},
-	natural_syntax_ls = {
-		autostart = false,
-		init_options = {
-			token_map_update = {
-				CC = { type = "comment" },
-				DT = { type = "comment" },
-				IN = { type = "comment" },
-				PDT = { type = "comment" },
-				TO = { type = "comment" },
-				UH = { type = "comment" },
-				NN = vim.NIL,
-				NNS = vim.NIL,
-				VB = vim.NIL,
-				VBD = vim.NIL,
-				VBG = vim.NIL,
-				VBN = vim.NIL,
-				VBP = vim.NIL,
-				VBZ = vim.NIL,
-			},
-		},
-	},
-	pylsp = {
-		settings = {
-			pylsp = {
-				configurationSources = { "mypy" },
-				plugins = {
-					autopep8 = { enabled = false },
-					jedi_completion = {
-						eager = true,
-						fuzzy = true,
-					},
-					-- Use BasedPyright.
-					jedi_definition = { enabled = false },
-					jedi_references = { enabled = false },
-					mccabe = { enabled = false },
-					mypy = {
-						enabled = true,
-						report_progress = true,
-					},
-					pycodestyle = { enabled = false },
-					pyflakes = { enabled = false },
-					yapf = { enabled = false },
-				},
-			},
-		},
-	},
+	postgres_lsp = {},
 	ruff = {
 		on_attach = function(client, bufnr_attached)
 			_ = client
@@ -125,15 +79,19 @@ local servers = {
 	zls = {},
 }
 
+local ls2enable = {
+	"postgres_lsp",
+	"sqruff",
+}
+
 local function register_mdbook_ls()
-	local lspconfig = require("lspconfig")
 	local function execute_command_with_params(params)
-		local clients = lspconfig.util.get_lsp_clients({
+		local clients = vim.lsp.get_clients({
 			bufnr = vim.api.nvim_get_current_buf(),
 			name = "mdbook_ls",
 		})
 		for _, client in ipairs(clients) do
-			client.request("workspace/executeCommand", params, nil, 0)
+			client:request("workspace/executeCommand", params, nil, 0)
 		end
 	end
 	local function open_preview()
@@ -151,39 +109,48 @@ local function register_mdbook_ls()
 		execute_command_with_params(params)
 	end
 
-	require("lspconfig.configs").mdbook_ls = {
-		default_config = {
-			cmd = { "mdbook-ls" },
-			filetypes = { "markdown" },
-			root_dir = lspconfig.util.root_pattern("book.toml"),
-		},
-		commands = {
-			MDBookLSOpenPreview = {
-				open_preview,
-				description = "Open mdBook-LS preview",
-			},
-			MDBookLSStopPreview = {
-				stop_preview,
-				description = "Stop mdBook-LS preview",
-			},
-		},
+	vim.lsp.config.mdbook_ls = {
+		cmd = { "mdbook-ls" },
+		filetypes = { "markdown" },
+		root_markers = { "book.toml" },
 		docs = {
 			description = [[The mdBook Language Server for previewing mdBook projects live.]],
 		},
 	}
+
+	vim.api.nvim_create_user_command("MDBookLSOpenPreview", open_preview, {
+		desc = "Open mdBook-LS preview",
+	})
+
+	vim.api.nvim_create_user_command("MDBookLSStopPreview", stop_preview, {
+		desc = "Stop mdBook-LS preview",
+	})
 end
 
 local function register_natural_syntax_ls()
-	require("lspconfig.configs").natural_syntax_ls = {
-		default_config = {
-			cmd = {
-				U.fn.expand("~/.config/helper.sh/natural-syntax-ls.sh"),
-			},
-			filetypes = { "tex", "markdown", "text" },
-			single_file_support = true,
+	vim.lsp.config.natural_syntax_ls = {
+		cmd = {
+			U.fn.expand("~/.config/helper.sh/natural-syntax-ls.sh"),
 		},
-		docs = {
-			description = [[The Natural Syntax Language Server for highlighting parts of speech.]],
+		filetypes = { "tex", "markdown", "text" },
+		single_file_support = true,
+		init_options = {
+			token_map_update = {
+				CC = { type = "comment" },
+				DT = { type = "comment" },
+				IN = { type = "comment" },
+				PDT = { type = "comment" },
+				TO = { type = "comment" },
+				UH = { type = "comment" },
+				NN = vim.NIL,
+				NNS = vim.NIL,
+				VB = vim.NIL,
+				VBD = vim.NIL,
+				VBG = vim.NIL,
+				VBN = vim.NIL,
+				VBP = vim.NIL,
+				VBZ = vim.NIL,
+			},
 		},
 	}
 end
@@ -216,10 +183,15 @@ return {
 				fmtm = {
 					command = "fmtm",
 				},
+				fmtt_latex = {
+					command = "fmtt",
+					args = { "-l" },
+				},
 				latexindent = {
 					prepend_args = {
 						"-l",
 						U.expand("~/.config/latexindent_config.yaml"),
+						"-m",
 					},
 				},
 				markdownlint_cli2 = {
@@ -237,7 +209,7 @@ return {
 				quarto = { "markdownlint-cli2", "fmtm" },
 				javascript = { "prettierd" },
 				sh = { "shfmt" },
-				tex = { "latexindent" },
+				tex = { "fmtt_latex", "latexindent", "fmtt_latex" },
 				-- Prettierd
 				handlebars = { "prettierd" },
 				yaml = { "prettierd" },
@@ -292,40 +264,33 @@ return {
 
 	{
 		"neovim/nvim-lspconfig",
+		lazy = false,
 		opts = function(_, opts)
 			register_mdbook_ls()
 			register_natural_syntax_ls()
+			for _, server in ipairs(ls2enable) do
+				vim.lsp.enable(server)
+			end
 			opts.diagnostics = U.deep_extend(opts.diagnostics, {
 				virtual_text = {
 					spacing = 1,
 					source = false,
 				},
 			})
+			local all_servers = opts.servers["*"].keys
+			table.insert(all_servers, { "<Space>K", require("hover").open, { desc = "hover.nvim" } })
+			table.insert(all_servers, { "<Space>gK", require("hover").enter, { desc = "hover.nvim select" } })
 			opts.servers = U.deep_extend(opts.servers, servers)
 			opts.setup = U.deep_extend(opts.setup, {
 				rust_analyzer = function() -- Prevent double setup.
 					return true
 				end,
-				pyright = function() -- Disable Pyright.
-					return true
-				end,
 			})
-			for _, conf in pairs(require("lspconfig.configs")) do
-				-- Disable LSP on large buffer.
-				if conf.manager ~= nil and conf.manager.try_add ~= nil then
-					local try_add = conf.manager.try_add
-					conf.manager.try_add = function(bufnr)
-						if not U.b.large_buf then
-							return try_add(bufnr)
-						end
-					end
-				end
-			end
 		end,
 	},
 
 	{
-		"williamboman/mason.nvim",
+		"mason-org/mason.nvim",
 		opts = function(_, opts)
 			-- Override and not to install with Mason.
 			local to_remove = {

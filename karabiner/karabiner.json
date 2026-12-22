@@ -54,12 +54,17 @@
         },
         {
             "complex_modifications": {
+                "parameters": {
+                    "basic.to_delayed_action_delay_milliseconds": 500,
+                    "basic.to_if_alone_timeout_milliseconds": 150,
+                    "basic.to_if_held_down_threshold_milliseconds": 30
+                },
                 "rules": [
                     {
-                        "description": "CapsLock to Hyper'",
+                        "description": "CapsLock/' to right_control (which does not exist on Mac keyboards), right_control + letters → symbols & controls & numbers.",
                         "manipulators": [
                             {
-                                "description": "capslock = esc(click) | hyper'(hold)",
+                                "description": "capslock = esc(click) | right_control (hold, supports all modifiers)",
                                 "from": {
                                     "key_code": "caps_lock",
                                     "modifiers": {
@@ -70,11 +75,7 @@
                                 },
                                 "to": [
                                     {
-                                        "key_code": "right_control",
-                                        "modifiers": [
-                                            "right_command",
-                                            "right_option"
-                                        ]
+                                        "key_code": "right_control"
                                     }
                                 ],
                                 "to_if_alone": [
@@ -83,141 +84,640 @@
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + j -> yabai last",
-                        "manipulators": [
+                            },
                             {
+                                "description": "' = ' | right_control (hold, only supports option)",
                                 "from": {
-                                    "key_code": "j",
+                                    "key_code": "quote",
                                     "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
+                                        "optional": [
+                                            "option"
                                         ]
                                     }
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "~/.cargo/bin/yabaiswitch last"
+                                        "key_code": "right_control"
+                                    }
+                                ],
+                                "to_if_alone": [
+                                    {
+                                        "key_code": "quote"
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + k -> yabai next",
-                        "manipulators": [
+                            },
                             {
+                                "type": "basic",
                                 "from": {
-                                    "key_code": "k",
+                                    "key_code": "q",
                                     "modifiers": {
                                         "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
+                                            "right_control"
                                         ]
                                     }
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "~/.cargo/bin/yabaiswitch next"
+                                        "key_code": "grave_accent_and_tilde",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "description": "right_control + w -> -",
+                                "from": {
+                                    "key_code": "w",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ],
+                                        "optional": [
+                                            "option"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "hyphen"
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + h -> yabai recent",
-                        "manipulators": [
+                            },
                             {
+                                "description": "right_control + e -> _",
+                                "from": {
+                                    "key_code": "e",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ],
+                                        "optional": [
+                                            "option"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "hyphen",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "right_control + r -> =",
+                                "from": {
+                                    "key_code": "r",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "equal_sign"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "right_control + t -> +",
+                                "from": {
+                                    "key_code": "t",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "equal_sign",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "right_control + y -> |",
+                                "from": {
+                                    "key_code": "y",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "backslash",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "right_control + u -> [",
+                                "from": {
+                                    "key_code": "u",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "open_bracket"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "right_control + i -> ]",
+                                "from": {
+                                    "key_code": "i",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "close_bracket"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "right_control + o -> {",
+                                "from": {
+                                    "key_code": "o",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "open_bracket",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "right_control + p -> }",
+                                "from": {
+                                    "key_code": "p",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "close_bracket",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "right_control + enter -> \\",
+                                "from": {
+                                    "key_code": "return_or_enter",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "backslash"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "a",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "grave_accent_and_tilde"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "s",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "1",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "d",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "2",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "f",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "3",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "g",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "4",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
                                 "from": {
                                     "key_code": "h",
                                     "modifiers": {
                                         "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
+                                            "right_control"
                                         ]
                                     }
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --focus recent"
+                                        "key_code": "5",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
                                     }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + n -> yabai focus display 1",
-                        "manipulators": [
+                                ]
+                            },
                             {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "h",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "5",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "j",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "6",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "k",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "7",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "l",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "8",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "semicolon",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "9",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "quote",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "0",
+                                        "modifiers": [
+                                            "left_shift"
+                                        ]
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "z",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "1"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "x",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "2"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "c",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "3"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "v",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "4"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "b",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "5"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
                                 "from": {
                                     "key_code": "n",
                                     "modifiers": {
                                         "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
+                                            "right_control"
                                         ]
                                     }
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m display 1 --focus 1"
+                                        "key_code": "6"
                                     }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + m -> yabai focus display 2",
-                        "manipulators": [
+                                ]
+                            },
                             {
+                                "type": "basic",
                                 "from": {
                                     "key_code": "m",
                                     "modifiers": {
                                         "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
+                                            "right_control"
                                         ]
                                     }
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m display 2 --focus 2"
+                                        "key_code": "7"
                                     }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + , -> yabai focus display 3",
-                        "manipulators": [
+                                ]
+                            },
                             {
+                                "type": "basic",
                                 "from": {
                                     "key_code": "comma",
                                     "modifiers": {
                                         "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
+                                            "right_control"
                                         ]
                                     }
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m display 3 --focus 3"
+                                        "key_code": "8"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "period",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "9"
+                                    }
+                                ]
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "slash",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "0"
+                                    }
+                                ]
+                            },
+                            {
+                                "description": "right_control + space -> backspace",
+                                "from": {
+                                    "key_code": "spacebar",
+                                    "modifiers": {
+                                        "mandatory": [
+                                            "right_control"
+                                        ],
+                                        "optional": [
+                                            "any"
+                                        ]
+                                    }
+                                },
+                                "to": [
+                                    {
+                                        "key_code": "delete_or_backspace"
                                     }
                                 ],
                                 "type": "basic"
@@ -225,472 +725,19 @@
                         ]
                     },
                     {
-                        "description": "hyper + q -> yabai move window to prev space",
+                        "description": "shift then letters → yabai & system controls",
                         "manipulators": [
                             {
-                                "from": {
-                                    "key_code": "q",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
+                                "description": "shift then q -> yabai focus space 1",
+                                "conditions": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space prev && /usr/local/bin/yabai -m space --focus prev"
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
                                 ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + w -> yabai move window to next space",
-                        "manipulators": [
-                            {
                                 "from": {
-                                    "key_code": "w",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space next && /usr/local/bin/yabai -m space --focus next"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + 1 -> yabai move window to space 1",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "1",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 1 && /usr/local/bin/yabai -m space --focus 1"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + 2 -> yabai move window to space 2",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "2",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 2 && /usr/local/bin/yabai -m space --focus 2"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + 3 -> yabai move window to space 3",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "3",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 3 && /usr/local/bin/yabai -m space --focus 3"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + 4 -> yabai move window to space 4",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "4",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 4 && /usr/local/bin/yabai -m space --focus 4"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + 5 -> yabai move window to space 5",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "5",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 5 && /usr/local/bin/yabai -m space --focus 5"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + 6 -> yabai move window to space 6",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "6",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 6 && /usr/local/bin/yabai -m space --focus 6"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + 7 -> yabai move window to space 7",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "7",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 7 && /usr/local/bin/yabai -m space --focus 7"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + 8 -> yabai move window to space 8",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "8",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 8 && /usr/local/bin/yabai -m space --focus 8"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + 9 -> yabai move window to space 9",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "9",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 9 && /usr/local/bin/yabai -m space --focus 9"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + 0 -> yabai move window to space 10",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "0",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 10 && /usr/local/bin/yabai -m space --focus 10"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + - -> yabai move window to space 11",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "hyphen",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 11 && /usr/local/bin/yabai -m space --focus 11"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + = -> yabai move window to space 12",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "equal_sign",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --space 12 && /usr/local/bin/yabai -m space --focus 12"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + n -> yabai move window to display 1",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "n",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --display 1 && /usr/local/bin/yabai -m display 1 --focus 1"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + m -> yabai move window to display 2",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "m",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --display 2 && /usr/local/bin/yabai -m display 2 --focus 2"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + , -> yabai move window to display 3",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "comma",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m window --display 3 && /usr/local/bin/yabai -m display 3 --focus 3"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + q -> yabai focus prev space",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "q",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m space --focus prev"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + w -> yabai focus next space",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "w",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "/usr/local/bin/yabai -m space --focus next"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + 1 -> yabai focus space 1",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "1",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
+                                    "key_code": "q"
                                 },
                                 "to": [
                                     {
@@ -698,22 +745,17 @@
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + 2 -> yabai focus space 2",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "2",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "w"
                                 },
                                 "to": [
                                     {
@@ -721,22 +763,17 @@
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + 3 -> yabai focus space 3",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "3",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "e"
                                 },
                                 "to": [
                                     {
@@ -744,22 +781,17 @@
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + 4 -> yabai focus space 4",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "4",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "r"
                                 },
                                 "to": [
                                     {
@@ -767,22 +799,17 @@
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + 5 -> yabai focus space 5",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "5",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "t"
                                 },
                                 "to": [
                                     {
@@ -790,22 +817,17 @@
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + 6 -> yabai focus space 6",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "6",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "y"
                                 },
                                 "to": [
                                     {
@@ -813,22 +835,17 @@
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + 7 -> yabai focus space 7",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "7",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "u"
                                 },
                                 "to": [
                                     {
@@ -836,22 +853,17 @@
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + 8 -> yabai focus space 8",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "8",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "i"
                                 },
                                 "to": [
                                     {
@@ -859,22 +871,17 @@
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + 9 -> yabai focus space 9",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "9",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "o"
                                 },
                                 "to": [
                                     {
@@ -882,22 +889,17 @@
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + 0 -> yabai focus space 10",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "0",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "p"
                                 },
                                 "to": [
                                     {
@@ -905,22 +907,17 @@
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + - -> yabai focus space 11",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "hyphen",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "a"
                                 },
                                 "to": [
                                     {
@@ -928,22 +925,17 @@
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + = -> yabai focus space 12",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "equal_sign",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "s"
                                 },
                                 "to": [
                                     {
@@ -951,255 +943,167 @@
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + a -> yabai layout bsp",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "a",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "d"
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m config --space mouse layout bsp"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 13"
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + s -> yabai layout stack",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "s",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "f"
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m config --space mouse layout stack"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 14"
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + d -> yabai layout float",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "d",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "g"
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m config --space mouse layout float"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus 15"
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + f -> yabai toggle mouse follow",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "f",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "description": "shift then h -> yabai focus prev space",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "h"
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "if [[ $(/usr/local/bin/yabai -m config mouse_follows_focus) == \"off\" ]]; then /usr/local/bin/yabai -m config mouse_follows_focus on && osascript -e 'display notification \"mouse follows focus: ON\" with title \"/usr/local/bin/yabai\"'; else /usr/local/bin/yabai -m config mouse_follows_focus off && osascript -e 'display notification \"mouse follows focus: OFF\" with title \"/usr/local/bin/yabai\"'; fi"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus prev"
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + e -> yabai equalize window sizes",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "e",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "description": "shift then j -> yabai last",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "j"
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m space --balance"
+                                        "shell_command": "~/.cargo/bin/yabaiswitch last"
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + r -> yabai rotate clockwise",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "r",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "description": "shift then k -> yabai next",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "k"
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m space --rotate 270"
+                                        "shell_command": "~/.cargo/bin/yabaiswitch next"
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + x -> yabai mirror on X-axis",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "x",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "description": "shift then l -> yabai focus next space",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "l"
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m space --mirror x-axis"
+                                        "shell_command": "/usr/local/bin/yabai -m space --focus next"
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper + y -> yabai mirror on Y-axis",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "y",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "shift",
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "description": "shift then ; -> yabai recent",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "semicolon"
                                 },
                                 "to": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m space --mirror y-axis"
+                                        "shell_command": "/usr/local/bin/yabai -m window --focus recent"
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + space -> yabai toggle window float",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "spacebar",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
+                                "description": "shift then ' -> restart yabai",
+                                "conditions": [
                                     {
-                                        "shell_command": "/usr/local/bin/yabai -m window --toggle float && osascript -e 'display notification \"toggle window float\" with title \"yabai\"'"
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
                                 ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + i -> yabai info",
-                        "manipulators": [
-                            {
                                 "from": {
-                                    "key_code": "i",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "shell_command": "~/.cargo/bin/yabaiswitch info"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + y -> restart yabai",
-                        "manipulators": [
-                            {
-                                "from": {
-                                    "key_code": "y",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
-                                    }
+                                    "key_code": "quote"
                                 },
                                 "to": [
                                     {
@@ -1207,22 +1111,637 @@
                                     }
                                 ],
                                 "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "hyper' + / -> focus Help menu",
-                        "manipulators": [
+                            },
                             {
-                                "from": {
-                                    "key_code": "slash",
-                                    "modifiers": {
-                                        "mandatory": [
-                                            "right_command",
-                                            "right_control",
-                                            "right_option"
-                                        ]
+                                "description": "shift then z -> yabai rotate clockwise",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
+                                ],
+                                "from": {
+                                    "key_code": "z"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m space --rotate 270"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then x -> yabai equalize window sizes",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "x"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m space --balance"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then c -> yabai layout bsp",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "c"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m config --space mouse layout bsp"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then v -> yabai layout stack",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "v"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m config --space mouse layout stack"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then b -> yabai layout float",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "b"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m config --space mouse layout float"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then n -> yabai focus display 1",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "n"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m display 1 --focus 1"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then m -> yabai focus display 2",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "m"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m display 2 --focus 2"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then , -> yabai focus display 3",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "comma"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m display 3 --focus 3"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then . -> yabai info",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "period"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "~/.cargo/bin/yabaiswitch info"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then shift then q -> yabai move window to space 1",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "q"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 1 && /usr/local/bin/yabai -m space --focus 1"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "w"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 2 && /usr/local/bin/yabai -m space --focus 2"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "e"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 3 && /usr/local/bin/yabai -m space --focus 3"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "r"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 4 && /usr/local/bin/yabai -m space --focus 4"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "t"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 5 && /usr/local/bin/yabai -m space --focus 5"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "y"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 6 && /usr/local/bin/yabai -m space --focus 6"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "u"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 7 && /usr/local/bin/yabai -m space --focus 7"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "i"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 8 && /usr/local/bin/yabai -m space --focus 8"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "o"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 9 && /usr/local/bin/yabai -m space --focus 9"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "p"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 10 && /usr/local/bin/yabai -m space --focus 10"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "a"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 11 && /usr/local/bin/yabai -m space --focus 11"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "s"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 12 && /usr/local/bin/yabai -m space --focus 12"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "d"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 13 && /usr/local/bin/yabai -m space --focus 13"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "f"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 14 && /usr/local/bin/yabai -m space --focus 14"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "g"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space 15 && /usr/local/bin/yabai -m space --focus 15"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then shift then h -> yabai move window to prev space",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "h"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space prev && /usr/local/bin/yabai -m space --focus prev"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then shift then j -> yabai toggle mouse follow",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "j"
+                                },
+                                "to": [
+                                    {
+                                        "set_variable": {
+                                            "name": "shift_tapped2",
+                                            "value": 0
+                                        }
+                                    },
+                                    {
+                                        "shell_command": "if [[ $(/usr/local/bin/yabai -m config mouse_follows_focus) == \"off\" ]]; then /usr/local/bin/yabai -m config mouse_follows_focus on && osascript -e 'display notification \"mouse follows focus: ON\" with title \"/usr/local/bin/yabai\"'; else /usr/local/bin/yabai -m config mouse_follows_focus off && osascript -e 'display notification \"mouse follows focus: OFF\" with title \"/usr/local/bin/yabai\"'; fi"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then shift then l -> yabai move window to next space",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "l"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --space next && /usr/local/bin/yabai -m space --focus next"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then shift then n -> yabai move window to display 1",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "n"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --display 1 && /usr/local/bin/yabai -m display 1 --focus 1"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then shift then m -> yabai move window to display 2",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "m"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --display 2 && /usr/local/bin/yabai -m display 2 --focus 2"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then shift then , -> yabai move window to display 3",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "comma"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --display 3 && /usr/local/bin/yabai -m display 3 --focus 3"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then shift then x -> yabai mirror on X-axis",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "x"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m space --mirror x-axis"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then shift then y -> yabai mirror on Y-axis",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped2",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "y"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m space --mirror y-axis"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then space -> yabai toggle window float",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "spacebar"
+                                },
+                                "to": [
+                                    {
+                                        "shell_command": "/usr/local/bin/yabai -m window --toggle float && osascript -e 'display notification \"toggle window float\" with title \"yabai\"'"
+                                    }
+                                ],
+                                "type": "basic"
+                            },
+                            {
+                                "description": "shift then / -> focus Help menu",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "slash"
                                 },
                                 "to": [
                                     {
@@ -1252,182 +1771,250 @@
                         ]
                     },
                     {
-                        "description": "Number pad 1",
+                        "description": "shift as leader key (has to be put after the led keys' configurations)",
                         "manipulators": [
                             {
-                                "description": "fn + u = 1",
-                                "from": {
-                                    "key_code": "u",
-                                    "modifiers": {
-                                        "mandatory": "fn"
-                                    }
-                                },
-                                "to": [
+                                "type": "basic",
+                                "conditions": [
                                     {
-                                        "key_code": "1"
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
                                     }
                                 ],
-                                "type": "basic"
+                                "from": {
+                                    "key_code": "left_shift"
+                                },
+                                "to_if_held_down": [
+                                    {
+                                        "key_code": "left_shift"
+                                    }
+                                ],
+                                "to_if_alone": [
+                                    {
+                                        "set_variable": {
+                                            "name": "shift_tapped2",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "left_shift"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "shift_tapped2",
+                                                "value": 0
+                                            }
+                                        }
+                                    ],
+                                    "to_if_canceled": [
+                                        {
+                                            "set_variable": {
+                                                "name": "shift_tapped2",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "conditions": [
+                                    {
+                                        "type": "variable_if",
+                                        "name": "shift_tapped",
+                                        "value": 1
+                                    }
+                                ],
+                                "from": {
+                                    "key_code": "right_shift"
+                                },
+                                "to_if_held_down": [
+                                    {
+                                        "key_code": "right_shift"
+                                    }
+                                ],
+                                "to_if_alone": [
+                                    {
+                                        "set_variable": {
+                                            "name": "shift_tapped2",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "right_shift"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "shift_tapped2",
+                                                "value": 0
+                                            }
+                                        }
+                                    ],
+                                    "to_if_canceled": [
+                                        {
+                                            "set_variable": {
+                                                "name": "shift_tapped2",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "left_shift"
+                                },
+                                "to_if_held_down": [
+                                    {
+                                        "key_code": "left_shift"
+                                    }
+                                ],
+                                "to_if_alone": [
+                                    {
+                                        "set_variable": {
+                                            "name": "shift_tapped",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "left_shift"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "shift_tapped",
+                                                "value": 0
+                                            }
+                                        }
+                                    ],
+                                    "to_if_canceled": [
+                                        {
+                                            "set_variable": {
+                                                "name": "shift_tapped",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "key_code": "right_shift"
+                                },
+                                "to_if_held_down": [
+                                    {
+                                        "key_code": "right_shift"
+                                    }
+                                ],
+                                "to_if_alone": [
+                                    {
+                                        "set_variable": {
+                                            "name": "shift_tapped",
+                                            "value": 1
+                                        }
+                                    },
+                                    {
+                                        "key_code": "right_shift"
+                                    }
+                                ],
+                                "to_delayed_action": {
+                                    "to_if_invoked": [
+                                        {
+                                            "set_variable": {
+                                                "name": "shift_tapped",
+                                                "value": 0
+                                            }
+                                        }
+                                    ],
+                                    "to_if_canceled": [
+                                        {
+                                            "set_variable": {
+                                                "name": "shift_tapped",
+                                                "value": 0
+                                            }
+                                        }
+                                    ]
+                                }
                             }
                         ]
                     },
                     {
-                        "description": "Number pad 2",
+                        "description": "fn + hjkl -> arrrow keys",
                         "manipulators": [
                             {
-                                "description": "fn + i = 2",
+                                "type": "basic",
                                 "from": {
-                                    "key_code": "i",
+                                    "key_code": "h",
                                     "modifiers": {
-                                        "mandatory": "fn"
+                                        "mandatory": [
+                                            "fn"
+                                        ]
                                     }
                                 },
                                 "to": [
                                     {
-                                        "key_code": "2"
+                                        "key_code": "left_arrow"
                                     }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "Number pad 3",
-                        "manipulators": [
+                                ]
+                            },
                             {
-                                "description": "fn + o = 3",
-                                "from": {
-                                    "key_code": "o",
-                                    "modifiers": {
-                                        "mandatory": "fn"
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "key_code": "3"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "Number pad 4",
-                        "manipulators": [
-                            {
-                                "description": "fn + j = 4",
+                                "type": "basic",
                                 "from": {
                                     "key_code": "j",
                                     "modifiers": {
-                                        "mandatory": "fn"
+                                        "mandatory": [
+                                            "fn"
+                                        ]
                                     }
                                 },
                                 "to": [
                                     {
-                                        "key_code": "4"
+                                        "key_code": "down_arrow"
                                     }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "Number pad 5",
-                        "manipulators": [
+                                ]
+                            },
                             {
-                                "description": "fn + k = 5",
+                                "type": "basic",
                                 "from": {
                                     "key_code": "k",
                                     "modifiers": {
-                                        "mandatory": "fn"
+                                        "mandatory": [
+                                            "fn"
+                                        ]
                                     }
                                 },
                                 "to": [
                                     {
-                                        "key_code": "5"
+                                        "key_code": "up_arrow"
                                     }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "Number pad 6",
-                        "manipulators": [
+                                ]
+                            },
                             {
-                                "description": "fn + l = 6",
+                                "type": "basic",
                                 "from": {
                                     "key_code": "l",
                                     "modifiers": {
-                                        "mandatory": "fn"
+                                        "mandatory": [
+                                            "fn"
+                                        ]
                                     }
                                 },
                                 "to": [
                                     {
-                                        "key_code": "6"
+                                        "key_code": "right_arrow"
                                     }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "Number pad 7",
-                        "manipulators": [
-                            {
-                                "description": "fn + n = 7",
-                                "from": {
-                                    "key_code": "n",
-                                    "modifiers": {
-                                        "mandatory": "fn"
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "key_code": "7"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "Number pad 8",
-                        "manipulators": [
-                            {
-                                "description": "fn + m = 8",
-                                "from": {
-                                    "key_code": "m",
-                                    "modifiers": {
-                                        "mandatory": "fn"
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "key_code": "8"
-                                    }
-                                ],
-                                "type": "basic"
-                            }
-                        ]
-                    },
-                    {
-                        "description": "Number pad 9",
-                        "manipulators": [
-                            {
-                                "description": "fn + , = 9",
-                                "from": {
-                                    "key_code": "comma",
-                                    "modifiers": {
-                                        "mandatory": "fn"
-                                    }
-                                },
-                                "to": [
-                                    {
-                                        "key_code": "9"
-                                    }
-                                ],
-                                "type": "basic"
+                                ]
                             }
                         ]
                     }

@@ -27,3 +27,7 @@
 	rebase = true
 [submodule]
 	recurse = true
+[lfs]
+	locksverify = false
+[credential]
+	helper = store
