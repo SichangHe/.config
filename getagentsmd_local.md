@@ -1,1 +1,0 @@
-- Before any agent runs a significant task or triggers a pop-up, ask the human first.

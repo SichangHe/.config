@@ -206,3 +206,4 @@ tokscale/
 # Secrets and machine-local paths for amh
 amh/local.env
 amh/.ruff_cache/
+/getagentsmd_local.md
