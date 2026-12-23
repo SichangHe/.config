@@ -181,6 +181,14 @@ to = "mac_terminal_viz.md"
 priority = 200
 disposition = "trash"
 
+[mail_route.mdbook_ls_ci_failed]
+mailbox = "human"
+from = "notifications@github.com"
+subject = "[SichangHe/mdbook_ls] Run failed:"
+to = "oak_gh_mdbook_ci.md"
+priority = 200
+disposition = "trash"
+
 [mail_route.mdbook_katex_ci_failed]
 mailbox = "human"
 from = "notifications@github.com"
