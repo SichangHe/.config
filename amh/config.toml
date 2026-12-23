@@ -30,8 +30,8 @@ urgent_stream = "urgent"
 # 🧑 "I said I don't want it to go though SSH, but use Zulip": agents on other machines post here, topic = receiving task
 agent_stream = "amh-agents"
 own_intake_machines = "jams-amh"
-# 🧑 "Assume all agents on exxact is permanently dead": no delivery to or revival of machine a's agents
-retired_machines = "a"
+# Machines whose agents are gone for good, comma-separated (`retired_machines`): none. Exxact (a) was listed until
+# 🧑 (Dec 20) "Why is there no main manager running on exact? That's wrong. Fix it ASAP."
 
 # The model and effort each tool starts with. `manager_model` and `manager_effort` apply to managers when set.
 [launch.claude]
