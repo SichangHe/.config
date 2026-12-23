@@ -6,7 +6,9 @@ return {
 		cmd = { "MdlpPreview", "MdlpStop", "MdlpSync" },
 		config = function(plugin)
 			vim.opt.rtp:append(plugin.dir .. "/editors/nvim")
-			require("mdlp").setup({ cmd = { plugin.dir .. "/target/release/mdlp" } })
+			-- Slidev needs node, which may be only here; not on the global PATH, where Copilot would find it
+			local path = vim.env.PATH .. ":" .. vim.fn.expand("~/.local/node/bin")
+			require("mdlp").setup({ cmd = { "env", "PATH=" .. path, plugin.dir .. "/target/release/mdlp" } })
 		end,
 	},
 }
