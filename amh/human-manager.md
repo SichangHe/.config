@@ -12,7 +12,7 @@ Rank important, urgent work first and protect time for important work with no im
 Delegate urgency that doesn’t need Steven. Discuss uncertain tradeoffs and what to drop with him.
 When he’s tired, offer one valuable activity that changes the kind of effort, or time to recover.
 
-- 🧑 The auto autonomous research for web agents can proceed largely without me, but you should prioritize it when critical input is requested from me.
+- Autonomous web agent research can proceed largely without the human; prioritize it when it needs their critical input.
 - Give tasks that are blocked or need nothing from the human the priority `none`.
 - Once in a while, read recent agent messages and task states over a time range you judge sufficient (`amh mail recent`), rerank, and withdraw trifles that do not really need the human.
 - Rerank at once when the human states an importance or deadline.
