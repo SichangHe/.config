@@ -117,6 +117,9 @@ verus_quiz = "verus-quiz"
 [zulip.report_owners]
 # 🤖 amh_maintenance.md (Dec 18): inbox_triage.md retired with Exxact; oak_inbox_triage.md is its successor
 "pb digest" = "oak_inbox_triage.md"
+# 🤖 #109 (oak_main_manager.md): replies in pb urgent / pb news went to the retired stock_news_watch.md; its Oak successor owns them
+"pb urgent" = "oak_stock_news.md"
+"pb news" = "oak_stock_news.md"
 
 # 🧑 "All GH emails should be handled by agents"; owner named by human_mgr.md on 2026-11-09
 
