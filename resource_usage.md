@@ -12,3 +12,7 @@ The disk check queries filesystem counters with df every 15 minutes. It does not
 ## Mac checks
 
 2026-12-22 (421e034): Claude model change: one short CLI prompt from an empty directory, one config edit and sequential local API updates with metadata-only checks. One existing runner at a time; no build, bulk history or parallel launches.
+
+## Disk watcher sync
+
+2026-12-22 at c1f30fa. SHA-256 prefix 2a673b3d3da3e454 for disk_watch/check.sh. Only comments changed since the earlier check. Shell syntax passed and executable lines matched. The sync reads Git metadata and small text files and pushes the documentation and script. No filesystem scan or watcher execution.
