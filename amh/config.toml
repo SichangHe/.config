@@ -29,7 +29,6 @@ stream_id = 642517
 urgent_stream = "urgent"
 # 🧑 "I said I don't want it to go though SSH, but use Zulip": agents on other machines post here, topic = receiving task
 agent_stream = "amh-agents"
-own_intake_machines = "jams-amh"
 # Machines whose agents are gone for good, comma-separated (`retired_machines`): none. Exxact (a) was listed until
 # 🧑 (Dec 20) "Why is there no main manager running on exact? That's wrong. Fix it ASAP."
 
@@ -55,11 +54,9 @@ effort = "high"
 model = "gemini-3.8-flash-high"
 effort = "high"
 
-# Who compresses the human's mailbox, and when: more than unread_over unread agent emails (hourly), at once at unread_urgent.
+# The task told to reorder the human's threads when new agent messages arrived.
 [compress]
 task = "human_mgr.md"
-unread_over = 16
-unread_urgent = 30
 
 # Seconds between reminders to an idle agent that has open items; default 1800. Codex workers stop after each small step, so they are reminded sooner.
 [remind]
@@ -277,7 +274,6 @@ disposition = "trash"
 [quota]
 # quota_support.md Nov27: human "Is there a way to just drain them?" -> 0 Nov27 16:xx: keys refuse any request identifying as Claude Code (CC system prompt or CC headers) with "credit balance is too low"; plain API calls work; all agent traffic is Claude Code, so keys only add ~1 s refusals
 # human Nov28: "Whatever you do, just make sure you use them up at the end" (keys fixed by proxy_broken.md with cloak mode uncloak); keys first until month end
-apikey_late_days = 5
 
 # 🤖 mail_route_infra.md: nvim_zulip CI failures go to terminal_viz.md (builds the Neovim Zulip plugin)
 [mail_route.nvim_zulip_ci_failed]
