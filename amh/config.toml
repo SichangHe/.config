@@ -270,12 +270,6 @@ to = "oak_coyak_fix.md"
 priority = 200
 disposition = "trash"
 
-# 🤖 mail_route_infra.md: latex_live_preview CI failures go to latex_live_preview.md
-subject = "[SichangHe/latex_live_preview] Run failed:"
-to = "oak_latex_preview.md"
-priority = 200
-disposition = "trash"
-
 [quota]
 # quota_support.md Nov27: human "Is there a way to just drain them?" -> 0 Nov27 16:xx: keys refuse any request identifying as Claude Code (CC system prompt or CC headers) with "credit balance is too low"; plain API calls work; all agent traffic is Claude Code, so keys only add ~1 s refusals
 # human Nov28: "Whatever you do, just make sure you use them up at the end" (keys fixed by proxy_broken.md with cloak mode uncloak); keys first until month end
