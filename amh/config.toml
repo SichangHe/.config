@@ -271,9 +271,6 @@ priority = 200
 disposition = "trash"
 
 # 🤖 mail_route_infra.md: latex_live_preview CI failures go to latex_live_preview.md
-[mail_route.latex_live_preview_ci_failed]
-mailbox = "human"
-from = "notifications@github.com"
 subject = "[SichangHe/latex_live_preview] Run failed:"
 to = "oak_latex_preview.md"
 priority = 200
