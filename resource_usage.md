@@ -18,3 +18,5 @@ The disk check queries filesystem counters with df every 15 minutes. It does not
 ## Disk watcher sync
 
 2026-12-22 at c1f30fa. SHA-256 prefix 2a673b3d3da3e454 for disk_watch/check.sh. Only comments changed since the earlier check. Shell syntax passed and executable lines matched. The sync reads Git metadata and small text files and pushes the documentation and script. No filesystem scan or watcher execution.
+
+2026-12-24: check.sh now also reports hung or missing network mounts (SHA-256 prefix c902a0de392f35a2). It still runs one df per mount, limited to 15 s plus 5 s before a kill, and reads or writes one tiny marker file per network mount. No filesystem scan.
