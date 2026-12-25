@@ -7,5 +7,5 @@ approval_policy = "never"
 web_search = "disabled"
 nickname_candidates = ["Ada", "Dijkstra", "Hoare", "Knuth", "Turing"]
 developer_instructions = """
-Run `getagentsmd get review` and follow its output. Do not edit files.
+Run `getagentsmd review` and follow its output. Do not edit files.
 """

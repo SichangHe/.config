@@ -2,7 +2,7 @@
 (authored by agents unless marked 🧑)
 
 Understand all open tasks, their importance, urgency, and dependencies.
-Order the threads with `amh task priority` as `getagentsmd get agent_manager` says; the human reads the threads in that order.
+Order the threads with `amh task priority` as `getagentsmd agent_manager` says; the human reads the threads in that order.
 
 ## Standing rules
 
