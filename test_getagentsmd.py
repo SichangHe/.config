@@ -131,46 +131,38 @@ class GetAgentsMdTest(unittest.TestCase):
             self.assertEqual("python choices are optional\n", cache_file.read_text())
             self.assertFalse((Path(tmp) / "python.md").exists())
 
-    def test_agents_that_need_less_get_agents_md_without_some_sections(self):
-        root = (
-            "core\n\n## Communicating\n\ntalk\n\n## Working with other agents\n\nhand over\n\n"
-            "## Communicating with the human\n\nhuman\n\n## Guides\n\nguides\n"
-        )
-        for name, words in (
-            ("seldom_communicating", ["core", "guides"]),
-            ("rubber_duck", ["core", "talk", "duck"]),
-        ):
-            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
-                module = load_getagentsmd()
-                module.CACHE_DIR = Path(tmp)
-                module.LOCAL_FILE = Path(tmp) / "none"
-                module.load_env_var = lambda name: None
-                module.get = lambda url, timeout: Response(
-                    200, root if url == module.AGENTS_MD_URL else "duck\n"
-                )
+    def test_command_lines_in_a_page_are_followed_by_what_they_print(self):
+        pages = {
+            "rubber_duck": "$ getagentsmd get core\n\nquestion it\n",
+            "core": "the goal\n\n- Git: `getagentsmd get git`\n",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            module = load_getagentsmd()
+            module.CACHE_DIR = Path(tmp)
+            module.LOCAL_FILE = Path(tmp) / "none"
+            module.load_env_var = lambda name: None
+            module.get = lambda url, timeout: Response(
+                200, pages[url.rsplit("/", 1)[1].removesuffix(".md")]
+            )
 
-                out = io.StringIO()
-                with contextlib.redirect_stdout(out):
-                    self.assertEqual(0, module.main(["get", name]))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(0, module.main(["get", "rubber_duck"]))
 
-                body = [
-                    line
-                    for line in out.getvalue().splitlines()
-                    if line and not line.startswith("#")
-                ]
-                self.assertEqual(words, body)
+            self.assertEqual(
+                "$ getagentsmd get core\n\nthe goal\n\n- Git: `getagentsmd get git`\n\nquestion it\n",
+                out.getvalue().rstrip("\n") + "\n",
+            )
 
-                module.get = lambda url, timeout: Response(
-                    200 if url == module.AGENTS_MD_URL else 500, root
-                )
-                if name in module.WITH_OWN_PAGE:
-                    again = io.StringIO()
-                    with contextlib.redirect_stdout(again):
-                        self.assertEqual(0, module.main(["get", name]))
-                    self.assertEqual(
-                        f"{module.FALLBACK_NOTICE}\n{out.getvalue()}",
-                        again.getvalue(),
-                    )
+            module.get = lambda url, timeout: Response(
+                500 if url.endswith("/core.md") else 200, pages["rubber_duck"]
+            )
+            again = io.StringIO()
+            with contextlib.redirect_stdout(again):
+                self.assertEqual(0, module.main(["get", "rubber_duck"]))
+            self.assertEqual(
+                f"{module.FALLBACK_NOTICE}\n{out.getvalue()}", again.getvalue()
+            )
 
     def test_named_instruction_uses_its_cache_after_remote_failure(self):
         module = load_getagentsmd()

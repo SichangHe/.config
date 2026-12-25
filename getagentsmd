@@ -6,7 +6,7 @@ from pathlib import Path
 from re import fullmatch
 from stat import S_IMODE, S_ISDIR, S_ISREG
 from tempfile import NamedTemporaryFile, gettempdir
-from typing import Callable, NamedTuple
+from typing import NamedTuple
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
@@ -46,22 +46,9 @@ FETCH_TIMEOUT_S = 10
 LOCAL_FILE = Path.home() / ".config" / "getagentsmd_local.md"
 CACHE_DIR = Path(gettempdir()) / f"getagentsmd-cache-{getuid()}"
 CACHE_FILE = CACHE_DIR / "AGENTS.md"
-# Commands that print `AGENTS.md` without some of its `## ` sections, for agents that do not need them.
-# 🧑 "You just pipe them together. It goes into the Python script that prints out these instructions."
-OMITTED_SECTIONS = {
-    "seldom_communicating": {
-        "Communicating",
-        "Working with other agents",
-        "Communicating with the human",
-    },
-    "rubber_duck": {
-        "Working with other agents",
-        "Communicating with the human",
-        "Guides",
-    },
-}
-# The commands above that also print their own page at the end.
-WITH_OWN_PAGE = {"rubber_duck"}
+# A page line that is such a command is followed by what the command prints, so one command can print several pages.
+# 🧑 "the good old terminal. Prompt symbol the dollar sign, followed by the command agents would otherwise run to get that file"
+INCLUDE = r"\$ getagentsmd get ([a-z0-9][a-z0-9_]*)"
 FALLBACK_NOTICE = (
     "Failed to reach remote agent instructions; using cached content.\n"
     "Agent instruction: report that `~/.config/getagentsmd` failed to reach the remote and used cached content."
@@ -105,15 +92,21 @@ def rendered_agents_md(remote_text: str) -> str:
     return output
 
 
-def without_sections(text: str, omitted: set[str]) -> str:
-    kept: list[str] = []
-    keep = True
-    for line in text.splitlines(keepends=True):
-        if line.startswith("## "):
-            keep = line[3:].strip() not in omitted
-        if keep:
-            kept.append(line)
-    return "".join(kept)
+def fetch(url: str) -> str:
+    response = get(url, timeout=FETCH_TIMEOUT_S)
+    if response.status_code != 200:
+        raise RequestException(f"HTTP {response.status_code}")
+    return response.text
+
+
+def with_included_pages(text: str) -> str:
+    """Included pages are printed as they are: their own `$ getagentsmd get` lines are not followed."""
+    lines: list[str] = []
+    for line in text.splitlines():
+        lines.append(line)
+        if match := fullmatch(INCLUDE, line):
+            lines += ["", fetch(f"{INSTRUCTIONS_URL}/{match[1]}.md").strip("\n")]
+    return "\n".join(lines) + "\n"
 
 
 def write_cache(text: str, cache_file: Path | None = None) -> None:
@@ -167,48 +160,28 @@ def read_cache(cache_file: Path | None = None) -> str | None:
         return None
 
 
-def print_remote_or_cache(
-    urls: list[str],
-    cache_file: Path,
-    render: Callable[[list[str]], str] = "\n".join,
-) -> bool:
-    texts: list[str] = []
+def print_remote_or_cache(url: str, cache_file: Path) -> bool:
     try:
-        for url in urls:
-            response = get(url, timeout=FETCH_TIMEOUT_S)
-            if response.status_code != 200:
-                break
-            texts.append(response.text)
+        page = fetch(url)
+        includes = any(fullmatch(INCLUDE, line) for line in page.splitlines())
+        output = with_included_pages(page) if includes else page
     except RequestException as exc:
         cached = read_cache(cache_file)
         if cached is not None:
             print(FALLBACK_NOTICE)
             print(cached, end="")
             return True
-        print(
-            f"Failed to fetch agent instructions. Report to the user: {type(exc).__name__}"
-        )
+        print(f"Failed to fetch agent instructions. Report to the user: {exc}")
         return False
 
-    if response.status_code == 200:
-        output = render(texts)
-        print(output, end="")
-        try:
-            write_cache(output, cache_file)
-        except OSError:
-            pass
-        return True
-
-    cached = read_cache(cache_file)
-    if cached is not None:
-        print(FALLBACK_NOTICE)
-        print(cached, end="")
-        return True
-    else:
-        print(
-            f"Failed to fetch agent instructions. Report to the user: HTTP {response.status_code}"
-        )
-        return False
+    if includes or url == AGENTS_MD_URL:
+        output = rendered_agents_md(output)
+    print(output, end="")
+    try:
+        write_cache(output, cache_file)
+    except OSError:
+        pass
+    return True
 
 
 # 🧑 “I’d like them to be in snake case.”
@@ -219,9 +192,7 @@ def instruction_name(value: str) -> str | None:
 def main(args: list[str] | None = None) -> int:
     args = sys.argv[1:] if args is None else args
     if not args:
-        found = print_remote_or_cache(
-            [AGENTS_MD_URL], CACHE_FILE, lambda texts: rendered_agents_md(texts[0])
-        )
+        found = print_remote_or_cache(AGENTS_MD_URL, CACHE_FILE)
         return 0 if found else 1
     # 🧑 “The workflow agents will use is they will run getagentsmd and follow
     # through the linked commands to read the docs they need to read”
@@ -230,23 +201,9 @@ def main(args: list[str] | None = None) -> int:
         and args[0] == "get"
         and (name := instruction_name(args[1])) is not None
     ):
-        page = f"{INSTRUCTIONS_URL}/{name}.md"
-        cache_file = CACHE_DIR / f"{name}.md"
-        if name in OMITTED_SECTIONS:
-            found = print_remote_or_cache(
-                [AGENTS_MD_URL] + ([page] if name in WITH_OWN_PAGE else []),
-                cache_file,
-                lambda texts: "\n".join(
-                    [
-                        rendered_agents_md(
-                            without_sections(texts[0], OMITTED_SECTIONS[name])
-                        ),
-                        *texts[1:],
-                    ]
-                ),
-            )
-        else:
-            found = print_remote_or_cache([page], cache_file)
+        found = print_remote_or_cache(
+            f"{INSTRUCTIONS_URL}/{name}.md", CACHE_DIR / f"{name}.md"
+        )
         return 0 if found else 1
     print("Usage: getagentsmd [get INSTRUCTION_NAME]", file=sys.stderr)
     return 2
