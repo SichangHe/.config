@@ -6,6 +6,8 @@ getagentsmd
 - commands
   - no arguments prints the root
   - `get NAME` prints only the explicitly named document
+  - `get seldom_communicating` prints the root without its sections on communicating and on working with other agents
+  - `get rubber_duck` prints the root without its sections on other agents, the human and the guides, then the duck's own page
 - launcher use
   - fresh prompted launches prepend the exact root command and its stdout
   - retrieval failure stops launch before task, TODO, session, or pane mutation
