@@ -252,6 +252,15 @@ to = "mac_terminal_viz.md"
 priority = 210
 disposition = "trash"
 
+# 🤖 asked by amh_maintenance.md 2026-12-25: failures of the web-tests workflow are voice_shared_core.md's work; other failures of the repo stay with amh_maintenance.md
+[mail_route.agent_manager_web_ci_failed]
+mailbox = "human"
+from = "notifications@github.com"
+subject = "[SichangHe/agent_manager] Run failed: web-tests"
+to = "voice_shared_core.md"
+priority = 210
+disposition = "trash"
+
 
 # quota_support.md Nov26: human "the duck.com account is $100, the other 2 are $200"; key-to-account mapping unknown, human Nov27 "only 200 + 100", USC gets none; claude-1+3 share one Anthropic org, claude-2 another; Console Nov27: claude-1+3 org b6f9bdca = gmail "Steven’s Individual Org", $200 prepaid (100 each); claude-2 org 1bbfbe90 = the other ($100)
 [quota.apikey.claude-1]
