@@ -189,6 +189,16 @@ to = "oak_gh_mdbook_ci.md"
 priority = 200
 disposition = "trash"
 
+# 🤖 oak_mail_route_infra.md 2026-12-25: notices of our own releases need no answer. The body text is in the footer of release mail only, so people's mail about a release stays in the inbox
+[mail_route.mdbook_ls_release]
+mailbox = "human"
+from = "notifications@github.com"
+subject = "[SichangHe/mdbook_ls] Release "
+body = "View it on GitHub: https://github.com/SichangHe/mdbook_ls/releases/tag/"
+to = "oak_gh_mdbook_ci.md"
+priority = 200
+disposition = "trash"
+
 [mail_route.mdbook_katex_ci_failed]
 mailbox = "human"
 from = "notifications@github.com"
