@@ -198,7 +198,7 @@ return {
 				quarto = { "markdownlint-cli2", "fmtm" },
 				javascript = { "prettierd" },
 				sh = { "shfmt" },
-				tex = { "fmtt_latex", "latexindent", "fmtt_latex" },
+				tex = { "fmtt_latex" },
 				-- Prettierd
 				handlebars = { "prettierd" },
 				yaml = { "prettierd" },
