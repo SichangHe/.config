@@ -133,7 +133,7 @@ class GetAgentsMdTest(unittest.TestCase):
 
     def test_command_lines_in_a_page_are_followed_by_what_they_print(self):
         pages = {
-            "rubber_duck": "$ getagentsmd get core\n\nquestion it\n",
+            "rubber_duck": "$ getagentsmd core\n\nquestion it\n",
             "core": "the goal\n\n- Git: `getagentsmd get git`\n",
         }
         with tempfile.TemporaryDirectory() as tmp:
@@ -147,10 +147,10 @@ class GetAgentsMdTest(unittest.TestCase):
 
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                self.assertEqual(0, module.main(["get", "rubber_duck"]))
+                self.assertEqual(0, module.main(["rubber_duck"]))
 
             self.assertEqual(
-                "$ getagentsmd get core\n\nthe goal\n\n- Git: `getagentsmd get git`\n\nquestion it\n",
+                "$ getagentsmd core\n\nthe goal\n\n- Git: `getagentsmd get git`\n\nquestion it\n",
                 out.getvalue().rstrip("\n") + "\n",
             )
 
@@ -159,7 +159,7 @@ class GetAgentsMdTest(unittest.TestCase):
             )
             again = io.StringIO()
             with contextlib.redirect_stdout(again):
-                self.assertEqual(0, module.main(["get", "rubber_duck"]))
+                self.assertEqual(0, module.main(["rubber_duck"]))
             self.assertEqual(
                 f"{module.FALLBACK_NOTICE}\n{out.getvalue()}", again.getvalue()
             )
@@ -193,19 +193,19 @@ class GetAgentsMdTest(unittest.TestCase):
                 with contextlib.redirect_stderr(err):
                     self.assertEqual(2, module.main(["get", name]))
                 self.assertEqual(
-                    "Usage: getagentsmd [get INSTRUCTION_NAME]\n", err.getvalue()
+                    "Usage: getagentsmd [INSTRUCTION_NAME]\n", err.getvalue()
                 )
 
     def test_list_is_rejected_without_fetching(self):
         module = load_getagentsmd()
-        module.get = lambda url, timeout: self.fail("list must not fetch")
+        module.get = lambda url, timeout: self.fail("--help must not fetch")
 
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            self.assertEqual(2, module.main(["list"]))
+            self.assertEqual(2, module.main(["--help"]))
 
         self.assertEqual(
-            "Usage: getagentsmd [get INSTRUCTION_NAME]\n", err.getvalue()
+            "Usage: getagentsmd [INSTRUCTION_NAME]\n", err.getvalue()
         )
 
     def test_instruction_commands_fail_without_remote_or_cache(self):

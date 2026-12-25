@@ -48,7 +48,7 @@ CACHE_DIR = Path(gettempdir()) / f"getagentsmd-cache-{getuid()}"
 CACHE_FILE = CACHE_DIR / "AGENTS.md"
 # A page line that is such a command is followed by what the command prints, so one command can print several pages.
 # 🧑 "the good old terminal. Prompt symbol the dollar sign, followed by the command agents would otherwise run to get that file"
-INCLUDE = r"\$ getagentsmd get ([a-z0-9][a-z0-9_]*)"
+INCLUDE = r"\$ getagentsmd (?:get )?([a-z0-9][a-z0-9_]*)"
 FALLBACK_NOTICE = (
     "Failed to reach remote agent instructions; using cached content.\n"
     "Agent instruction: report that `~/.config/getagentsmd` failed to reach the remote and used cached content."
@@ -100,7 +100,7 @@ def fetch(url: str) -> str:
 
 
 def with_included_pages(text: str) -> str:
-    """Included pages are printed as they are: their own `$ getagentsmd get` lines are not followed."""
+    """Included pages are printed as they are: their own `$ getagentsmd` lines are not followed."""
     lines: list[str] = []
     for line in text.splitlines():
         lines.append(line)
@@ -196,16 +196,15 @@ def main(args: list[str] | None = None) -> int:
         return 0 if found else 1
     # 🧑 “The workflow agents will use is they will run getagentsmd and follow
     # through the linked commands to read the docs they need to read”
-    if (
-        len(args) == 2
-        and args[0] == "get"
-        and (name := instruction_name(args[1])) is not None
-    ):
+    # `getagentsmd get NAME` is the old form; other files still use it.
+    if len(args) == 2 and args[0] == "get":
+        args = args[1:]
+    if len(args) == 1 and (name := instruction_name(args[0])) not in (None, "get"):
         found = print_remote_or_cache(
             f"{INSTRUCTIONS_URL}/{name}.md", CACHE_DIR / f"{name}.md"
         )
         return 0 if found else 1
-    print("Usage: getagentsmd [get INSTRUCTION_NAME]", file=sys.stderr)
+    print("Usage: getagentsmd [INSTRUCTION_NAME]", file=sys.stderr)
     return 2
 
 

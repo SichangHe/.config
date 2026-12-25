@@ -6,7 +6,7 @@ getagentsmd
 - commands
   - no arguments prints the root
   - `get NAME` prints only the explicitly named document
-  - a page line `$ getagentsmd get NAME` is followed by that document, so a page can print several
+  - a page line `$ getagentsmd NAME` is followed by that document, so a page can print several
 - launcher use
   - fresh prompted launches prepend the exact root command and its stdout
   - retrieval failure stops launch before task, TODO, session, or pane mutation
