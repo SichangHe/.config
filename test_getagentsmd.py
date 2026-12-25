@@ -142,7 +142,7 @@ class GetAgentsMdTest(unittest.TestCase):
 
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                self.assertEqual(0, module.main(["get", "python_coding"]))
+                self.assertEqual(0, module.main(["python_coding.md"]))
 
             self.assertEqual(
                 [f"{module.INSTRUCTIONS_URL}/python_coding.md"],
@@ -154,8 +154,9 @@ class GetAgentsMdTest(unittest.TestCase):
 
     def test_command_lines_in_a_page_are_followed_by_what_they_print(self):
         pages = {
-            "rubber_duck": "$ getagentsmd core\n\nquestion it\n",
-            "core": "the goal\n\n- Git: `getagentsmd get git`\n",
+            "rubber_duck": "$ getagentsmd core.md\n\n$ getagentsmd rubber_duck.md\n",
+            "rubber_duck.md": "question it\n",
+            "core.md": "the goal\n\n- Git: `getagentsmd get git`\n",
         }
         with tempfile.TemporaryDirectory() as tmp:
             module = load_getagentsmd()
@@ -163,7 +164,7 @@ class GetAgentsMdTest(unittest.TestCase):
             module.LOCAL_FILE = Path(tmp) / "none"
             module.load_env_var = lambda name: None
             module.get = lambda url, timeout: Response(
-                200, pages[url.rsplit("/", 1)[1].removesuffix(".md")]
+                200, pages[url.rsplit("/", 1)[1]]
             )
 
             out = io.StringIO()
@@ -171,7 +172,8 @@ class GetAgentsMdTest(unittest.TestCase):
                 self.assertEqual(0, module.main(["rubber_duck"]))
 
             self.assertEqual(
-                "$ getagentsmd core\n\nthe goal\n\n- Git: `getagentsmd get git`\n\nquestion it\n",
+                "$ getagentsmd core.md\n\nthe goal\n\n- Git: `getagentsmd get git`\n\n"
+                "$ getagentsmd rubber_duck.md\n\nquestion it\n",
                 out.getvalue().rstrip("\n") + "\n",
             )
 
@@ -186,6 +188,21 @@ class GetAgentsMdTest(unittest.TestCase):
                 again.getvalue(),
             )
 
+    def test_name_without_a_combination_prints_the_page(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module = load_getagentsmd()
+            module.CACHE_DIR = Path(tmp)
+            module.get = lambda url, timeout: (
+                Response(200, "git page\n") if url.endswith("/git.md") else Response(404)
+            )
+
+            for args in (["git"], ["get", "git"], ["git.md"]):
+                with self.subTest(args=args):
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out):
+                        self.assertEqual(0, module.main(args))
+                    self.assertEqual("git page\n", out.getvalue())
+
     def test_named_instruction_uses_its_cache_after_remote_failure(self):
         module = load_getagentsmd()
         with tempfile.TemporaryDirectory() as tmp:
@@ -199,7 +216,7 @@ class GetAgentsMdTest(unittest.TestCase):
 
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
-                self.assertEqual(0, module.main(["get", "python"]))
+                self.assertEqual(0, module.main(["python.md"]))
 
             self.assertEqual(
                 f"{module.FALLBACK_NOTICE}\nError: network down\ncached python\n",
@@ -216,7 +233,7 @@ class GetAgentsMdTest(unittest.TestCase):
                 with contextlib.redirect_stderr(err):
                     self.assertEqual(2, module.main(["get", name]))
                 self.assertEqual(
-                    "Usage: getagentsmd [INSTRUCTION_NAME]\n", err.getvalue()
+                    "Usage: getagentsmd [NAME | NAME.md]\n", err.getvalue()
                 )
 
     def test_unknown_option_is_rejected_without_fetching(self):
@@ -228,7 +245,7 @@ class GetAgentsMdTest(unittest.TestCase):
             self.assertEqual(2, module.main(["--help"]))
 
         self.assertEqual(
-            "Usage: getagentsmd [INSTRUCTION_NAME]\n", err.getvalue()
+            "Usage: getagentsmd [NAME | NAME.md]\n", err.getvalue()
         )
 
     def test_instruction_commands_fail_without_remote_or_cache(self):

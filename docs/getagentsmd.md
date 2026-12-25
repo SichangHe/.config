@@ -2,11 +2,14 @@ getagentsmd
 
 - source
   - root: notes `automation_software/AGENTS.md`
-  - named document: notes `automation_software/agent_instructions/NAME.md`
+  - one page: notes `automation_software/agent_instructions/NAME.md`
+  - combination of pages: notes `automation_software/agent_instructions/NAME`
 - commands
   - no arguments prints the root
-  - `get NAME` prints only the explicitly named document
-  - a page line `$ getagentsmd NAME` is followed by that document, so a page can print several
+  - `NAME.md` prints only that page
+  - `NAME` prints a combination: each of its lines `$ getagentsmd PAGE.md` is followed by that page
+    - without a combination `NAME`, prints page `NAME.md`
+  - `get NAME`: old form of `NAME`
 - launcher use
   - fresh prompted launches prepend the exact root command and its stdout
   - retrieval failure stops launch before task, TODO, session, or pane mutation

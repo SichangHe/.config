@@ -6,12 +6,16 @@ from pathlib import Path
 from re import fullmatch
 from stat import S_IMODE, S_ISDIR, S_ISREG
 from tempfile import NamedTemporaryFile, gettempdir
-from typing import NamedTuple
+from typing import Callable, NamedTuple
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 
 class RequestException(Exception):
+    pass
+
+
+class PageMissing(RequestException):
     pass
 
 
@@ -46,9 +50,11 @@ FETCH_TIMEOUT_S = 10
 LOCAL_FILE = Path.home() / ".config" / "getagentsmd_local.md"
 CACHE_DIR = Path(gettempdir()) / f"getagentsmd-cache-{getuid()}"
 CACHE_FILE = CACHE_DIR / "AGENTS.md"
-# A page line that is such a command is followed by what the command prints, so one command can print several pages.
+# `getagentsmd NAME.md` prints that one file. `getagentsmd NAME` prints the file `NAME`, which combines several files:
+# each of its lines that is such a command is followed by what the command prints.
+# 🧑 "distinguish printing out the specific file versus the. Combined ... Perhaps we distinguish them by having .md after them."
 # 🧑 "the good old terminal. Prompt symbol the dollar sign, followed by the command agents would otherwise run to get that file"
-INCLUDE = r"\$ getagentsmd (?:get )?([a-z0-9][a-z0-9_]*)"
+INCLUDE = r"\$ getagentsmd (?:get )?([a-z0-9][a-z0-9_]*)(?:\.md)?"
 FALLBACK_NOTICE = (
     "Failed to reach remote agent instructions; using cached content.\n"
     "Agent instruction: report that `~/.config/getagentsmd` failed to reach the remote and used cached content."
@@ -101,9 +107,19 @@ def fetch(url: str) -> str:
         retry = True
     if retry:
         response = get(url, timeout=FETCH_TIMEOUT_S)
+    if response.status_code == 404:
+        raise PageMissing(f"HTTP 404 for {url}")
     if response.status_code != 200:
         raise RequestException(f"HTTP {response.status_code} for {url}")
     return response.text
+
+
+def fetch_combined(name: str) -> str:
+    try:
+        return fetch(f"{INSTRUCTIONS_URL}/{name}")
+    except PageMissing:
+        # Other files still name a single page without `.md`.
+        return fetch(f"{INSTRUCTIONS_URL}/{name}.md")
 
 
 def with_included_pages(text: str) -> str:
@@ -167,10 +183,13 @@ def read_cache(cache_file: Path | None = None) -> str | None:
         return None
 
 
-def print_remote_or_cache(url: str, cache_file: Path) -> bool:
+def print_remote_or_cache(fetch_page: Callable[[], str], cache_file: Path) -> bool:
     try:
-        page = fetch(url)
-        includes = any(fullmatch(INCLUDE, line) for line in page.splitlines())
+        page = fetch_page()
+        combined = cache_file.suffix != ".md" or cache_file == CACHE_FILE
+        includes = combined and any(
+            fullmatch(INCLUDE, line) for line in page.splitlines()
+        )
         output = with_included_pages(page) if includes else page
     except RequestException as exc:
         cached = read_cache(cache_file)
@@ -181,7 +200,7 @@ def print_remote_or_cache(url: str, cache_file: Path) -> bool:
         print(f"Failed to fetch agent instructions. Report to the user: {exc}")
         return False
 
-    if includes or url == AGENTS_MD_URL:
+    if includes or cache_file == CACHE_FILE:
         output = rendered_agents_md(output)
     print(output, end="")
     try:
@@ -199,19 +218,26 @@ def instruction_name(value: str) -> str | None:
 def main(args: list[str] | None = None) -> int:
     args = sys.argv[1:] if args is None else args
     if not args:
-        found = print_remote_or_cache(AGENTS_MD_URL, CACHE_FILE)
+        found = print_remote_or_cache(lambda: fetch(AGENTS_MD_URL), CACHE_FILE)
         return 0 if found else 1
     # 🧑 “The workflow agents will use is they will run getagentsmd and follow
     # through the linked commands to read the docs they need to read”
     # `getagentsmd get NAME` is the old form; other files still use it.
     if len(args) == 2 and args[0] == "get":
         args = args[1:]
-    if len(args) == 1 and (name := instruction_name(args[0])) not in (None, "get"):
-        found = print_remote_or_cache(
-            f"{INSTRUCTIONS_URL}/{name}.md", CACHE_DIR / f"{name}.md"
-        )
+    if len(args) == 1 and (
+        name := instruction_name(args[0].removesuffix(".md"))
+    ) not in (None, "get"):
+        if args[0].endswith(".md"):
+            found = print_remote_or_cache(
+                lambda: fetch(f"{INSTRUCTIONS_URL}/{name}.md"), CACHE_DIR / f"{name}.md"
+            )
+        else:
+            found = print_remote_or_cache(
+                lambda: fetch_combined(name), CACHE_DIR / name
+            )
         return 0 if found else 1
-    print("Usage: getagentsmd [INSTRUCTION_NAME]", file=sys.stderr)
+    print("Usage: getagentsmd [NAME | NAME.md]", file=sys.stderr)
     return 2
 
 
