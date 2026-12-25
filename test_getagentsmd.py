@@ -60,7 +60,8 @@ class GetAgentsMdTest(unittest.TestCase):
             with contextlib.redirect_stdout(out):
                 module.main([])
 
-            self.assertEqual(f"{module.FALLBACK_NOTICE}\ncached\n", out.getvalue())
+            self.assertTrue(out.getvalue().startswith(f"{module.FALLBACK_NOTICE}\nError: "))
+            self.assertTrue(out.getvalue().endswith("\ncached\n"))
 
     def test_http_error_uses_cache_with_report_instruction(self):
         module = load_getagentsmd()
@@ -75,7 +76,27 @@ class GetAgentsMdTest(unittest.TestCase):
             with contextlib.redirect_stdout(out):
                 module.main([])
 
-            self.assertEqual(f"{module.FALLBACK_NOTICE}\ncached\n", out.getvalue())
+            self.assertTrue(out.getvalue().startswith(f"{module.FALLBACK_NOTICE}\nError: "))
+            self.assertTrue(out.getvalue().endswith("\ncached\n"))
+
+    def test_one_failed_fetch_is_retried(self):
+        module = load_getagentsmd()
+        for first in (Response(503), module.RequestException("reset")):
+            with self.subTest(first=first), tempfile.TemporaryDirectory() as tmp:
+                module.CACHE_DIR = Path(tmp)
+                answers = iter([first, Response(200, "git page\n")])
+
+                def get(url, timeout):
+                    answer = next(answers)
+                    if isinstance(answer, Exception):
+                        raise answer
+                    return answer
+
+                module.get = get
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(0, module.main(["git"]))
+                self.assertEqual("git page\n", out.getvalue())
 
     def test_root_fails_without_remote_or_cache(self):
         module = load_getagentsmd()
@@ -161,7 +182,8 @@ class GetAgentsMdTest(unittest.TestCase):
             with contextlib.redirect_stdout(again):
                 self.assertEqual(0, module.main(["rubber_duck"]))
             self.assertEqual(
-                f"{module.FALLBACK_NOTICE}\n{out.getvalue()}", again.getvalue()
+                f"{module.FALLBACK_NOTICE}\nError: HTTP 500 for {module.INSTRUCTIONS_URL}/core.md\n{out.getvalue()}",
+                again.getvalue(),
             )
 
     def test_named_instruction_uses_its_cache_after_remote_failure(self):
@@ -180,7 +202,8 @@ class GetAgentsMdTest(unittest.TestCase):
                 self.assertEqual(0, module.main(["get", "python"]))
 
             self.assertEqual(
-                f"{module.FALLBACK_NOTICE}\ncached python\n", out.getvalue()
+                f"{module.FALLBACK_NOTICE}\nError: network down\ncached python\n",
+                out.getvalue(),
             )
 
     def test_get_rejects_non_snake_case_names_and_paths_without_fetching(self):
@@ -196,7 +219,7 @@ class GetAgentsMdTest(unittest.TestCase):
                     "Usage: getagentsmd [INSTRUCTION_NAME]\n", err.getvalue()
                 )
 
-    def test_list_is_rejected_without_fetching(self):
+    def test_unknown_option_is_rejected_without_fetching(self):
         module = load_getagentsmd()
         module.get = lambda url, timeout: self.fail("--help must not fetch")
 

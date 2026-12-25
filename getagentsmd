@@ -93,9 +93,16 @@ def rendered_agents_md(remote_text: str) -> str:
 
 
 def fetch(url: str) -> str:
-    response = get(url, timeout=FETCH_TIMEOUT_S)
+    """Tries twice: GitHub sometimes answers HTTP 503 once, and one command fetches several pages."""
+    try:
+        response = get(url, timeout=FETCH_TIMEOUT_S)
+        retry = response.status_code >= 500
+    except RequestException:
+        retry = True
+    if retry:
+        response = get(url, timeout=FETCH_TIMEOUT_S)
     if response.status_code != 200:
-        raise RequestException(f"HTTP {response.status_code}")
+        raise RequestException(f"HTTP {response.status_code} for {url}")
     return response.text
 
 
@@ -168,7 +175,7 @@ def print_remote_or_cache(url: str, cache_file: Path) -> bool:
     except RequestException as exc:
         cached = read_cache(cache_file)
         if cached is not None:
-            print(FALLBACK_NOTICE)
+            print(f"{FALLBACK_NOTICE}\nError: {exc}")
             print(cached, end="")
             return True
         print(f"Failed to fetch agent instructions. Report to the user: {exc}")
