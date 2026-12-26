@@ -69,48 +69,6 @@ vim.api.nvim_create_autocmd("LspAttach", {
 	end,
 })
 
-local function register_mdbook_ls()
-	local function execute_command_with_params(params)
-		local clients = vim.lsp.get_clients({
-			bufnr = vim.api.nvim_get_current_buf(),
-			name = "mdbook_ls",
-		})
-		for _, client in ipairs(clients) do
-			client:request("workspace/executeCommand", params, nil, 0)
-		end
-	end
-	local function open_preview()
-		local params = {
-			command = "open_preview",
-			arguments = { "127.0.0.1:33000", vim.api.nvim_buf_get_name(0) },
-		}
-		execute_command_with_params(params)
-	end
-	local function stop_preview()
-		local params = {
-			command = "stop_preview",
-			arguments = {},
-		}
-		execute_command_with_params(params)
-	end
-
-	vim.lsp.config("mdbook_ls", {
-		cmd = { "mdbook-ls" },
-		filetypes = { "markdown" },
-		root_dir = function(fname)
-			return vim.fs.root(fname, "book.toml")
-		end,
-	})
-
-	vim.api.nvim_create_user_command("MDBookLSOpenPreview", open_preview, {
-		desc = "Open mdBook-LS preview",
-	})
-
-	vim.api.nvim_create_user_command("MDBookLSStopPreview", stop_preview, {
-		desc = "Stop mdBook-LS preview",
-	})
-end
-
 local function register_natural_syntax_ls()
 	vim.lsp.config("natural_syntax_ls", {
 		cmd = { U.fn.expand("~/.config/helper.sh/natural-syntax-ls.sh") },
@@ -210,7 +168,6 @@ return {
 		"neovim/nvim-lspconfig",
 		lazy = false,
 		opts = function(_, opts)
-			register_mdbook_ls()
 			register_natural_syntax_ls()
 			register_assumls()
 			vim.lsp.enable("sqruff", true)
