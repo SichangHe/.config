@@ -208,6 +208,24 @@ to = "latex_formatter.md"
 priority = 200
 disposition = "trash"
 
+[mail_route.fmtm_ytmimi_release]
+mailbox = "human"
+from = "notifications@github.com"
+subject = "[SichangHe/fmtm_ytmimi_markdown_fmt] Release "
+body = "View it on GitHub: https://github.com/SichangHe/fmtm_ytmimi_markdown_fmt/releases/tag/"
+to = "fmt_harden.md"
+priority = 200
+disposition = "trash"
+
+[mail_route.fmtm_release]
+mailbox = "human"
+from = "notifications@github.com"
+subject = "[SichangHe/fmtm] Release "
+body = "View it on GitHub: https://github.com/SichangHe/fmtm/releases/tag/"
+to = "fmt_harden.md"
+priority = 200
+disposition = "trash"
+
 [mail_route.mdbook_katex_ci_failed]
 mailbox = "human"
 from = "notifications@github.com"
