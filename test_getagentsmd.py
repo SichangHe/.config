@@ -18,6 +18,7 @@ def load_getagentsmd():
     module = module_from_spec(spec)
     assert spec.loader is not None
     spec.loader.exec_module(module)
+    module.sleep = lambda seconds: None
     return module
 
 
@@ -32,7 +33,6 @@ class GetAgentsMdTest(unittest.TestCase):
         module = load_getagentsmd()
         with tempfile.TemporaryDirectory() as tmp:
             module.CACHE_DIR = Path(tmp)
-            module.CACHE_FILE = Path(tmp) / "AGENTS.md"
             module.LOCAL_FILE = Path(tmp) / "none"
             module.load_env_var = lambda name: "/notes" if name == "NOTES_DIR" else None
             module.get = lambda url, timeout: Response(200, "remote\n")
@@ -43,15 +43,15 @@ class GetAgentsMdTest(unittest.TestCase):
 
             expected = "remote\n\nThe human's notes are at /notes, for you reference\n"
             self.assertEqual(expected, out.getvalue())
-            self.assertEqual(expected, module.CACHE_FILE.read_text(encoding="utf-8"))
+            self.assertEqual("remote\n", (module.CACHE_DIR / "AGENTS.md").read_text())
 
     def test_failed_fetch_uses_cache_with_report_instruction(self):
         module = load_getagentsmd()
         with tempfile.TemporaryDirectory() as tmp:
             module.CACHE_DIR = Path(tmp)
-            module.CACHE_FILE = Path(tmp) / "AGENTS.md"
-            module.CACHE_FILE.write_text("cached\n", encoding="utf-8")
-            module.CACHE_FILE.chmod(0o600)
+            module.LOCAL_FILE = Path(tmp) / "none"
+            module.load_env_var = lambda name: None
+            module.write_cache("cached\n", module.CACHE_DIR / "AGENTS.md")
             module.get = lambda url, timeout: (_ for _ in ()).throw(
                 module.RequestException("network down")
             )
@@ -61,15 +61,15 @@ class GetAgentsMdTest(unittest.TestCase):
                 module.main([])
 
             self.assertTrue(out.getvalue().startswith(f"{module.FALLBACK_NOTICE}\nError: "))
-            self.assertTrue(out.getvalue().endswith("\ncached\n"))
+            self.assertIn("\ncached\n", out.getvalue())
 
     def test_http_error_uses_cache_with_report_instruction(self):
         module = load_getagentsmd()
         with tempfile.TemporaryDirectory() as tmp:
             module.CACHE_DIR = Path(tmp)
-            module.CACHE_FILE = Path(tmp) / "AGENTS.md"
-            module.CACHE_FILE.write_text("cached\n", encoding="utf-8")
-            module.CACHE_FILE.chmod(0o600)
+            module.LOCAL_FILE = Path(tmp) / "none"
+            module.load_env_var = lambda name: None
+            module.write_cache("cached\n", module.CACHE_DIR / "AGENTS.md")
             module.get = lambda url, timeout: Response(500)
 
             out = io.StringIO()
@@ -77,7 +77,30 @@ class GetAgentsMdTest(unittest.TestCase):
                 module.main([])
 
             self.assertTrue(out.getvalue().startswith(f"{module.FALLBACK_NOTICE}\nError: "))
-            self.assertTrue(out.getvalue().endswith("\ncached\n"))
+            self.assertIn("\ncached\n", out.getvalue())
+
+    def test_repeated_failures_are_retried_until_the_time_limit(self):
+        module = load_getagentsmd()
+        now = [0.0]
+        module.monotonic = lambda: now[0]
+
+        def sleep(seconds):
+            now[0] += seconds
+
+        module.sleep = sleep
+        answers = [Response(503), Response(503), Response(503), Response(200, "x")]
+        module.get = lambda url, timeout: answers.pop(0)
+        self.assertEqual("x", module.fetch("u"))
+
+        def hang(url, timeout):
+            now[0] += timeout
+            raise module.RequestException("timed out")
+
+        module.get = hang
+        now[0] = 0.0
+        with self.assertRaises(module.RequestException):
+            module.fetch("u")
+        self.assertLess(2 * now[0], 30)
 
     def test_one_failed_fetch_is_retried(self):
         module = load_getagentsmd()
@@ -102,7 +125,6 @@ class GetAgentsMdTest(unittest.TestCase):
         module = load_getagentsmd()
         with tempfile.TemporaryDirectory() as tmp:
             module.CACHE_DIR = Path(tmp)
-            module.CACHE_FILE = Path(tmp) / "AGENTS.md"
             module.get = lambda url, timeout: (_ for _ in ()).throw(
                 module.RequestException("network down")
             )
@@ -122,9 +144,8 @@ class GetAgentsMdTest(unittest.TestCase):
             target.mkdir()
             os.symlink(target, link)
             module.CACHE_DIR = link
-            module.CACHE_FILE = link / "AGENTS.md"
 
-            module.write_cache("cached\n")
+            module.write_cache("cached\n", link / "AGENTS.md")
 
             self.assertFalse((target / "AGENTS.md").exists())
 
@@ -178,7 +199,8 @@ class GetAgentsMdTest(unittest.TestCase):
             )
 
             module.get = lambda url, timeout: Response(
-                500 if url.endswith("/core.md") else 200, pages["rubber_duck"]
+                500 if url.endswith("/core.md") else 200,
+                pages[url.rsplit("/", 1)[1]],
             )
             again = io.StringIO()
             with contextlib.redirect_stdout(again):
@@ -187,6 +209,35 @@ class GetAgentsMdTest(unittest.TestCase):
                 f"{module.FALLBACK_NOTICE}\nError: HTTP 500 for {module.INSTRUCTIONS_URL}/core.md\n{out.getvalue()}",
                 again.getvalue(),
             )
+
+    def test_only_the_page_that_fails_comes_from_the_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module = load_getagentsmd()
+            module.CACHE_DIR = Path(tmp)
+            module.LOCAL_FILE = Path(tmp) / "none"
+            module.load_env_var = lambda name: None
+            module.write_cache("old core\n", module.CACHE_DIR / "core.md")
+            texts = {
+                "manager": "$ getagentsmd core.md\n\n$ getagentsmd agent.md\n",
+                "agent.md": "new agent\n",
+            }
+
+            def get(url, timeout):
+                text = texts.get(url.rsplit("/", 1)[1])
+                return Response(503) if text is None else Response(200, text)
+
+            module.get = get
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(0, module.main(["manager"]))
+            self.assertIn(f"Error: HTTP 503 for {module.INSTRUCTIONS_URL}/core.md\n", out.getvalue())
+            self.assertIn("old core", out.getvalue())
+            self.assertIn("new agent", out.getvalue())
+
+            del texts["agent.md"]
+            (module.CACHE_DIR / "agent.md").unlink()
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(1, module.main(["manager"]))
 
     def test_name_without_a_combination_prints_the_page(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -253,7 +304,6 @@ class GetAgentsMdTest(unittest.TestCase):
             with self.subTest(args=args), tempfile.TemporaryDirectory() as tmp:
                 module = load_getagentsmd()
                 module.CACHE_DIR = Path(tmp)
-                module.CACHE_FILE = Path(tmp) / "AGENTS.md"
                 module.get = lambda url, timeout: (_ for _ in ()).throw(
                     module.RequestException("network down")
                 )

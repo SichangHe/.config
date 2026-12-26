@@ -14,9 +14,12 @@ getagentsmd
   - fresh prompted launches prepend the exact root command and its stdout
   - retrieval failure stops launch before task, TODO, session, or pane mutation
 - retrieval
-  - try GitHub first
-  - cache each successful response separately
-  - use that document's private local cache after a remote failure
+  - try GitHub first, w/ a few short retries: it often answers 503 several times in a row
+  - cache each fetched file separately in `~/.cache/getagentsmd`, private
+    - not `/tmp`: a reboot empties it, and w/o a cached copy an unreachable GitHub stops agents from starting
+    - written only when changed
+  - after a remote failure, use the cached copy of just that file and print the error first
+  - pages of a combination are fetched at once: launchers wait 30 s at most
 - assumptions
   - instruction names use lowercase letters, digits, or `_`
   - the root and named documents supply the reference tree
