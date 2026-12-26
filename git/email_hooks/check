@@ -1,0 +1,46 @@
+#!/bin/sh
+# 🤖 Refuses files that AGENTS.md of the private repo SichangHe/email does not allow.
+# 🧑 "Somebody polluted my email repo. [...] And prevent it in the future."
+# Run as pre-commit, pre-merge-commit and pre-push in every clone (see ../email_repo.inc).
+# usage: check NAME-OF-HOOK
+export LC_ALL=C
+# the first commit of the old history that was pruned on 2026-12-26
+pruned=006610d2db657bcd242353777cbf00afa3761937
+bad=$(mktemp) || exit 1
+trap 'rm -f "$bad"' EXIT
+
+# file names on standard input; keeps those that are not allowed
+not_allowed() {
+	grep -vE '^(20[0-9][0-9]/)?(0[1-9]|1[0-2])[0-3][0-9][^/]*\.(md|vtt)$|^AGENTS\.md$|^2022/081[26]miller\.txt$'
+}
+
+refuse() {
+	echo "email repo: refused, $1" >&2
+	sed 's/^/  /' "$bad" >&2
+	echo 'Only mails and drafts (MMdd<names>.md) and transcripts (MMdd<names>.vtt) belong here, see AGENTS.md.' >&2
+	echo 'Agents: keep notes, reports, code, data and PDFs outside this repo; never use --no-verify here.' >&2
+	exit 1
+}
+
+case $1 in
+pre-commit | pre-merge-commit)
+	git -c core.quotepath=off diff --cached --name-only --no-renames --diff-filter=A | not_allowed >"$bad"
+	[ -s "$bad" ] && refuse 'these new files are not allowed:'
+	;;
+pre-push)
+	while read -r _ new _ old; do
+		case $new in *[!0]*) ;; *) continue ;; esac # deletes a branch
+		if git merge-base --is-ancestor $pruned "$new" 2>/dev/null; then
+			: >"$bad"
+			refuse 'this would bring back the history pruned on 2026-12-26. Run: git pull --rebase'
+		fi
+		git cat-file -e "$old" 2>/dev/null || old=
+		commits=$(git rev-list "$new" --not --remotes ${old:+"$old"}) || exit 1
+		for c in $commits; do
+			git -c core.quotepath=off ls-tree -r --name-only "$c"
+		done | sort -u | not_allowed >"$bad"
+		[ -s "$bad" ] && refuse 'the pushed commits hold files that are not allowed:'
+	done
+	;;
+esac
+exit 0

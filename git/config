@@ -33,3 +33,14 @@
 	helper = store
 [safe]
 	directory = *
+# 🤖 every clone of the email repo refuses files its AGENTS.md does not allow
+[includeIf "hasconfig:remote.*.url:git@github.com:SichangHe/email.git"]
+	path = email_repo.inc
+[includeIf "hasconfig:remote.*.url:git@github.com:SichangHe/email"]
+	path = email_repo.inc
+[includeIf "hasconfig:remote.*.url:ssh://git@github.com/SichangHe/email.git"]
+	path = email_repo.inc
+[includeIf "hasconfig:remote.*.url:https://github.com/SichangHe/email.git"]
+	path = email_repo.inc
+[includeIf "hasconfig:remote.*.url:https://github.com/SichangHe/email"]
+	path = email_repo.inc
