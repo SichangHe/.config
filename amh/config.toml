@@ -73,10 +73,6 @@ effort = "high"
 model = "gemini-3.8-flash-high"
 effort = "high"
 
-# The task told to reorder the human's threads when new agent messages arrived.
-[compress]
-task = "human_mgr.md"
-
 # Seconds between reminders to an idle agent that has open items; default 1800. Codex workers stop after each small step, so they are reminded sooner.
 [remind]
 codex_idle_s = 300
