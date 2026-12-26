@@ -16,10 +16,14 @@ check "arg kept whole" "a  *" "$("$t" 5s echo "a  *")"
 "$t" 1s 'echo early; sleep 9' >"$tmp/o" 2>"$tmp/e"; check "timeout status" 124 $?
 check "timeout output" "early" "$(cat "$tmp/o")"
 check "timeout note" "[timed out after 1s]" "$(cat "$tmp/e")"
-"$t" 5s seq 100000 >"$tmp/o" 2>"$tmp/e"; check "long status" 0 $?
-check "long lines" 50 "$(($(wc -l <"$tmp/o")))"
-check "all saved" 100000 "$(tail -n 1 "$(sed -n 's/.* bytes in \(.*\)\]$/\1/p' "$tmp/e")")"
-"$t" 5s 'head -c 50000 /dev/zero | tr "\0" x' >"$tmp/o" 2>/dev/null
-check "long line" 10000 "$(($(wc -c <"$tmp/o")))"
+"$t" 5s seq 100000 >"$tmp/o"; check "long status" 0 $?
+check "first lines" 50 "$(sed -n 50p "$tmp/o")"
+check "last line" 100000 "$(tail -n 1 "$tmp/o")"
+check "omitted" "[... 99945 lines, 588723 bytes omitted" "$(sed -n 's/;.*//p' "$tmp/o")"
+check "all saved" 100000 "$(tail -n 1 "$(sed -n 's/.*whole output: \(.*\) \.\.\.\]$/\1/p' "$tmp/o")")"
+"$t" 5s 'head -c 50000 /dev/zero | tr "\0" x' >"$tmp/o"
+check "huge line" "[... 0 lines, 41000 bytes omitted" "$(sed -n 's/;.*//p' "$tmp/o")"
+check "huge line first" 8000 "$(($(head -n 1 "$tmp/o" | tr -d '\n' | wc -c)))"
+check "overlap of first and last" "$(seq 53)" "$("$t" 5s seq 53)"
 "$t" 5s >/dev/null 2>&1; check usage 2 $?
 exit $((n_fail > 0))
