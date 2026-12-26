@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# (authored by agents unless marked 🧑) See docs/timeout_tee_head.md.
+max_lines=50
+max_bytes=10000
+usage="Usage: timeout_tee_head DURATION COMMAND [ARG...]
+       timeout_tee_head DURATION 'SHELL PIPELINE'
+
+Run COMMAND like \`timeout DURATION\`, save all its output (stdout and stderr) to a
+temporary file, and print the first $max_lines lines, at most $max_bytes bytes.
+If there is more, print where the whole output is; otherwise delete the file.
+Exit with COMMAND's status, or 124 if it ran out of time.
+
+Example: timeout_tee_head 30s ls -la"
+
+case ${1-} in -h | --help) echo "$usage"; exit 0 ;; esac
+if [ $# -lt 2 ]; then echo "$usage" >&2; exit 2; fi
+duration=$1
+shift
+
+timeout=$(command -v timeout || command -v gtimeout) || {
+    echo "timeout_tee_head: needs \`timeout\` or \`gtimeout\` (coreutils)" >&2
+    exit 127
+}
+# One argument with a space is a shell command line, not a program name.
+if [ $# -eq 1 ] && [[ $1 == *[[:space:]]* ]]; then set -- bash -o pipefail -c "$1"; fi
+
+dir=$(mktemp -d "${TMPDIR:-/tmp}/tth.XXXXXX") || exit 1
+out=$dir/out
+# Not a pipe into `head`: its exit would kill the command and cut the saved output short.
+"$timeout" -k 5 "$duration" "$@" >"$out" 2>&1
+status=$?
+
+head -n "$max_lines" "$out" | head -c "$max_bytes"
+n_bytes=$(($(wc -c <"$out")))
+n_shown_bytes=$(($(head -n "$max_lines" "$out" | head -c "$max_bytes" | wc -c)))
+if [ "$n_bytes" -gt "$n_shown_bytes" ]; then
+    printf '\n[truncated: all %d lines, %d bytes in %s]\n' "$(wc -l <"$out")" "$n_bytes" "$out" >&2
+else
+    rm -r "$dir"
+fi
+if [ "$status" -eq 124 ]; then echo "[timed out after $duration]" >&2; fi
+exit "$status"
