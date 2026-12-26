@@ -32,6 +32,25 @@ agent_stream = "amh-agents"
 # Machines whose agents are gone for good, comma-separated (`retired_machines`): none. Exxact (a) was listed until
 # 🧑 (Dec 20) "Why is there no main manager running on exact? That's wrong. Fix it ASAP."
 
+# 🧑 (Dec 26) "AMH should allow users to specify which command to run. For everything, and this should be in our configuration instead of be in the core AMH"
+# What prints the instructions a new agent of each kind reads first. amh of before Dec 26 has these built in and ignores the settings here.
+[instructions]
+worker = "~/.config/bin/getagentsmd"
+manager = "~/.config/bin/getagentsmd manager"
+main_manager = "~/.config/bin/getagentsmd main_manager"
+
+# What asks a chatbot for the Zulip chats
+[search]
+command = "pb-ai-search"
+
+# What `amh view` opens a Meta Harness conversation with
+[meta_harness]
+view = "mh-ui"
+
+# What a new agent runs when `--tool` names none
+[launch]
+tool = "claude"
+
 # The model and effort each tool starts with. `manager_model` and `manager_effort` apply to managers when set.
 [launch.claude]
 # 🧑 "Are we using Opus 5.6 everywhere?" ... "Can we? Do if can" (Oak proxy routes it since Dec 21)
