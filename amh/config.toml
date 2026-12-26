@@ -199,6 +199,15 @@ to = "oak_gh_mdbook_ci.md"
 priority = 200
 disposition = "trash"
 
+[mail_route.fmtt_release]
+mailbox = "human"
+from = "notifications@github.com"
+subject = "[SichangHe/fmtt] Release "
+body = "View it on GitHub: https://github.com/SichangHe/fmtt/releases/tag/"
+to = "latex_formatter.md"
+priority = 200
+disposition = "trash"
+
 [mail_route.mdbook_katex_ci_failed]
 mailbox = "human"
 from = "notifications@github.com"
