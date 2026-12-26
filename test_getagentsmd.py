@@ -34,14 +34,20 @@ class GetAgentsMdTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             module.CACHE_DIR = Path(tmp)
             module.LOCAL_FILE = Path(tmp) / "none"
-            module.load_env_var = lambda name: "/notes" if name == "NOTES_DIR" else None
+            module.load_env_var = {
+                "NOTES_DIR": "/notes",
+                "AGENTS_WORK_DIR": "/work",
+            }.get
             module.get = lambda url, timeout: Response(200, "remote\n")
 
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 module.main([])
 
-            expected = "remote\n\nThe human's notes are at /notes, for you reference\n"
+            expected = (
+                "remote\n\nThe top-level working directory of all agents is /work\n"
+                "The human's notes are at /notes, for you reference\n"
+            )
             self.assertEqual(expected, out.getvalue())
             self.assertEqual("remote\n", (module.CACHE_DIR / "AGENTS.md").read_text())
 

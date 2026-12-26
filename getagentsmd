@@ -91,6 +91,9 @@ def load_env_var(name: str, env_file: Path = ENV_FILE) -> str | None:
 
 def rendered_agents_md(remote_text: str) -> str:
     output = f"{remote_text}\n"
+    work_dir = load_env_var("AGENTS_WORK_DIR")
+    if work_dir:
+        output = f"{output}The top-level working directory of all agents is {work_dir}\n"
     notes_dir = load_env_var("NOTES_DIR")
     if notes_dir:
         output = f"{output}The human's notes are at {notes_dir}, for you reference\n"
