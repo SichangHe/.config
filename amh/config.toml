@@ -180,6 +180,15 @@ to = "oak_tt_steer.md"
 priority = 200
 disposition = "trash"
 
+# 🤖 oak_mail_route_infra.md 2026-12-26: made and pushed by ttv_obsidian.md
+[mail_route.teamtypev_obsidian_ci_failed]
+mailbox = "human"
+from = "notifications@github.com"
+subject = "[SichangHe/teamtypev-obsidian] Run failed:"
+to = "ttv_obsidian.md"
+priority = 200
+disposition = "trash"
+
 # 🤖 requested via main manager (omnigent://883e02f23b99408da8bc392842b89042): CI failures go straight to their owners
 # 🤖 mail_route_infra.md 2026-12-01: GitHub repos renamed mac_stt -> works-stt, mac_tts -> works-tts
 # 🤖 main manager 2026-12-01: works-stt is owned by max_stt.md; all its CI failures go there
