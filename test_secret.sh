@@ -43,7 +43,7 @@ printf '#!/bin/sh\nexec sleep 20\n' > "$T/home/.local/bin/sops"
 chmod +x "$T/home/.local/bin/sops"
 check slow-warns-own-limit "$(event hi | HOME=$T/home timeout 3 "$S" hook 1 | grep -c 'NOT masked')" 1
 check slow-warns "$(event hi | HOME=$T/home timeout 5 "$S" hook | grep -c 'NOT masked')" 1
-check python-3.9 "$(python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read(), feature_version=(3, 9))' "$S" 2>&1)" ""
+check python-3.8 "$(python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read(), feature_version=(3, 8))' "$S" 2>&1)" ""
 # `secret set` at a terminal: prints what it says, with the input 'x' * 1500 and so on; ends after 10 s in any case.
 at_terminal() { python3 -c '
 import os, pty, signal, sys, time
