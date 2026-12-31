@@ -54,4 +54,26 @@ if [ $UNAME = Darwin ] # Darwin
     nix-env -ibA nixpkgs.unpaper
     nix-env -ibA nixpkgs.xdg-ninja
     nix-env -ibA nixpkgs.yt-dlp
+    # Homebrew is for casks only; these used to come from it.
+    nix-env -ibA nixpkgs.bgpdump
+    nix-env -ibA nixpkgs._7zz
+    nix-env -ibA nixpkgs.doxygen
+    nix-env -ibA nixpkgs.elixir
+    nix-env -ibA nixpkgs.fish
+    nix-env -ibA nixpkgs.gettext
+    nix-env -ibA nixpkgs.ghostscript
+    nix-env -ibA nixpkgs.jankyborders
+    nix-env -ibA nixpkgs.libwebp
+    nix-env -ibA nixpkgs.lz4
+    nix-env -ibA nixpkgs.meson
+    nix-env -ibA nixpkgs.ninja
+    nix-env -ibA nixpkgs.pandoc
+    nix-env -ibA nixpkgs.portaudio
+    nix-env -ibA nixpkgs.postgresql
+    nix-env -ibA nixpkgs.swiftformat
+    nix-env -ibA nixpkgs.tesseract
+    nix-env -ibA nixpkgs.wireshark-cli
+    nix-env -ibA nixpkgs.xz
+    nix-env -ibA nixpkgs.yarn
+    nix-env -ibA nixpkgs.zstd
 end
