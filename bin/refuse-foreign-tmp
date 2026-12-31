@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+# (authored by agents unless marked 🧑)
+# Claude Code PreToolUse hook for Bash: refuses a command that names a file or
+# folder of another user in a shared temporary folder. See docs/refuse_foreign_tmp.md.
+import json
+import os
+import re
+import sys
+
+ALLOW = "FOREIGN_TMP_OK=1"
+SHARED = re.compile(r"(?<![\w/.~$}-])(/(?:var/)?tmp|/dev/shm)/([^\s/'\"`;|&<>(){}$*?\\]+)")
+
+
+def foreign(command):
+    for folder, name in SHARED.findall(command):
+        path = f"{folder}/{name}"
+        try:
+            owner = os.lstat(path).st_uid
+        except OSError:
+            continue
+        if owner not in (0, os.getuid()):
+            return path
+    return None
+
+
+def main():
+    command = (json.load(sys.stdin).get("tool_input") or {}).get("command")
+    if not isinstance(command, str) or ALLOW in command:
+        return
+    path = foreign(command)
+    if path is None:
+        return
+    reason = (
+        f"Not run: {path} belongs to another user of this machine. Never use a fixed name in a shared "
+        "temporary folder: put your files in your own `mktemp -d` directory. Only if you really mean "
+        f"that user's file, put `{ALLOW}` before the command."
+    )
+    print(json.dumps({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}}))
+
+
+main()
