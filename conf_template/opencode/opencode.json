@@ -1,0 +1,597 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugin": [
+    "file:///absolute/path/to/opencode_partial_compact/dist/index.js",
+    "opencode-antigravity-auth@latest",
+    "@slkiser/opencode-quota"
+  ],
+  "provider": {
+    "cursor-acp": {
+      "name": "Cursor",
+      "npm": "@ai-sdk/openai-compatible",
+      "options": {
+        "baseURL": "http://127.0.0.1:32124/v1"
+      },
+      "models": {
+        "auto": {
+          "name": "Auto"
+        },
+        "composer-2.5-fast": {
+          "name": "Composer 2 Fast"
+        },
+        "composer-2.5": {
+          "name": "Composer 2"
+        },
+        "composer-1.5": {
+          "name": "Composer 1.5"
+        },
+        "gpt-5.3-codex-low": {
+          "name": "Codex 5.3 Low"
+        },
+        "gpt-5.3-codex-low-fast": {
+          "name": "Codex 5.3 Low Fast"
+        },
+        "gpt-5.3-codex": {
+          "name": "Codex 5.3"
+        },
+        "gpt-5.3-codex-fast": {
+          "name": "Codex 5.3 Fast"
+        },
+        "gpt-5.3-codex-high": {
+          "name": "Codex 5.3 High"
+        },
+        "gpt-5.3-codex-high-fast": {
+          "name": "Codex 5.3 High Fast"
+        },
+        "gpt-5.3-codex-xhigh": {
+          "name": "Codex 5.3 Extra High"
+        },
+        "gpt-5.3-codex-xhigh-fast": {
+          "name": "Codex 5.3 Extra High Fast"
+        },
+        "gpt-5.2": {
+          "name": "GPT-5.2"
+        },
+        "gpt-5.3-codex-spark-preview-low": {
+          "name": "Codex 5.3 Spark Low"
+        },
+        "gpt-5.3-codex-spark-preview": {
+          "name": "Codex 5.3 Spark"
+        },
+        "gpt-5.3-codex-spark-preview-high": {
+          "name": "Codex 5.3 Spark High"
+        },
+        "gpt-5.3-codex-spark-preview-xhigh": {
+          "name": "Codex 5.3 Spark Extra High"
+        },
+        "gpt-5.2-codex-low": {
+          "name": "Codex 5.2 Low"
+        },
+        "gpt-5.2-codex-low-fast": {
+          "name": "Codex 5.2 Low Fast"
+        },
+        "gpt-5.2-codex": {
+          "name": "Codex 5.2"
+        },
+        "gpt-5.2-codex-fast": {
+          "name": "Codex 5.2 Fast"
+        },
+        "gpt-5.2-codex-high": {
+          "name": "Codex 5.2 High"
+        },
+        "gpt-5.2-codex-high-fast": {
+          "name": "Codex 5.2 High Fast"
+        },
+        "gpt-5.2-codex-xhigh": {
+          "name": "Codex 5.2 Extra High"
+        },
+        "gpt-5.2-codex-xhigh-fast": {
+          "name": "Codex 5.2 Extra High Fast"
+        },
+        "gpt-5.1-codex-max-low": {
+          "name": "Codex 5.1 Max Low"
+        },
+        "gpt-5.1-codex-max-low-fast": {
+          "name": "Codex 5.1 Max Low Fast"
+        },
+        "gpt-5.1-codex-max-medium": {
+          "name": "Codex 5.1 Max"
+        },
+        "gpt-5.1-codex-max-medium-fast": {
+          "name": "Codex 5.1 Max Medium Fast"
+        },
+        "gpt-5.1-codex-max-high": {
+          "name": "Codex 5.1 Max High"
+        },
+        "gpt-5.1-codex-max-high-fast": {
+          "name": "Codex 5.1 Max High Fast"
+        },
+        "gpt-5.1-codex-max-xhigh": {
+          "name": "Codex 5.1 Max Extra High"
+        },
+        "gpt-5.1-codex-max-xhigh-fast": {
+          "name": "Codex 5.1 Max Extra High Fast"
+        },
+        "gpt-5.6-terra-medium": {
+          "name": "GPT-5.6 Terra 1M",
+          "limit": {
+            "context": 400000,
+            "output": 128000,
+            "input": 400000
+          }
+        },
+        "claude-opus-4-7-thinking-high": {
+          "name": "Opus 4.7 1M High Thinking"
+        },
+        "claude-4.6-opus-high-thinking": {
+          "name": "Opus 4.6 1M Thinking"
+        },
+        "claude-4.6-opus-high-thinking-fast": {
+          "name": "Opus 4.6 1M Thinking Fast"
+        },
+        "gpt-5.6-terra-high": {
+          "name": "GPT-5.6 Terra 1M High",
+          "limit": {
+            "context": 400000,
+            "output": 128000,
+            "input": 400000
+          }
+        },
+        "gpt-5.6-terra-extra-high": {
+          "name": "GPT-5.6 Terra 1M Extra High",
+          "limit": {
+            "context": 400000,
+            "output": 128000,
+            "input": 400000
+          }
+        },
+        "claude-4.6-sonnet-medium": {
+          "name": "Sonnet 4.6 1M"
+        },
+        "claude-4.6-sonnet-medium-thinking": {
+          "name": "Sonnet 4.6 1M Thinking"
+        },
+        "claude-opus-4-7-low": {
+          "name": "Opus 4.7 1M Low"
+        },
+        "claude-opus-4-7-medium": {
+          "name": "Opus 4.7 1M Medium"
+        },
+        "claude-opus-4-7-high": {
+          "name": "Opus 4.7 1M High"
+        },
+        "claude-opus-4-7-xhigh": {
+          "name": "Opus 4.7 1M"
+        },
+        "claude-opus-4-7-max": {
+          "name": "Opus 4.7 1M Max"
+        },
+        "claude-opus-4-7-thinking-low": {
+          "name": "Opus 4.7 1M Low Thinking"
+        },
+        "claude-opus-4-7-thinking-medium": {
+          "name": "Opus 4.7 1M Medium Thinking"
+        },
+        "claude-opus-4-7-thinking-xhigh": {
+          "name": "Opus 4.7 1M Thinking"
+        },
+        "claude-opus-4-7-thinking-max": {
+          "name": "Opus 4.7 1M Max Thinking"
+        },
+        "claude-4.6-opus-high": {
+          "name": "Opus 4.6 1M"
+        },
+        "claude-4.6-opus-max": {
+          "name": "Opus 4.6 1M Max"
+        },
+        "claude-4.6-opus-max-thinking": {
+          "name": "Opus 4.6 1M Max Thinking"
+        },
+        "claude-4.6-opus-max-thinking-fast": {
+          "name": "Opus 4.6 1M Max Thinking Fast"
+        },
+        "claude-4.5-opus-high": {
+          "name": "Opus 4.5"
+        },
+        "claude-4.5-opus-high-thinking": {
+          "name": "Opus 4.5 Thinking"
+        },
+        "gpt-5.2-low": {
+          "name": "GPT-5.2 Low"
+        },
+        "gpt-5.2-low-fast": {
+          "name": "GPT-5.2 Low Fast"
+        },
+        "gpt-5.2-fast": {
+          "name": "GPT-5.2 Fast"
+        },
+        "gpt-5.2-high": {
+          "name": "GPT-5.2 High"
+        },
+        "gpt-5.2-high-fast": {
+          "name": "GPT-5.2 High Fast"
+        },
+        "gpt-5.2-xhigh": {
+          "name": "GPT-5.2 Extra High"
+        },
+        "gpt-5.2-xhigh-fast": {
+          "name": "GPT-5.2 Extra High Fast"
+        },
+        "gemini-3.1-pro": {
+          "name": "Gemini 3.1 Pro"
+        },
+        "gpt-5.6-luna-none": {
+          "name": "GPT-5.6 Luna None"
+        },
+        "gpt-5.6-luna-low": {
+          "name": "GPT-5.6 Luna Low"
+        },
+        "gpt-5.6-luna-medium": {
+          "name": "GPT-5.6 Luna"
+        },
+        "gpt-5.6-luna-high": {
+          "name": "GPT-5.6 Luna High"
+        },
+        "gpt-5.6-luna-xhigh": {
+          "name": "GPT-5.6 Luna Extra High"
+        },
+        "grok-4-20": {
+          "name": "Grok 4.20"
+        },
+        "grok-4-20-thinking": {
+          "name": "Grok 4.20 Thinking"
+        },
+        "claude-4.5-sonnet": {
+          "name": "Sonnet 4.5"
+        },
+        "claude-4.5-sonnet-thinking": {
+          "name": "Sonnet 4.5 Thinking"
+        },
+        "gpt-5.1-low": {
+          "name": "GPT-5.1 Low"
+        },
+        "gpt-5.1": {
+          "name": "GPT-5.1"
+        },
+        "gpt-5.1-high": {
+          "name": "GPT-5.1 High"
+        },
+        "gemini-3-flash": {
+          "name": "Gemini 3 Flash"
+        },
+        "gpt-5.1-codex-mini-low": {
+          "name": "Codex 5.1 Mini Low"
+        },
+        "gpt-5.1-codex-mini": {
+          "name": "Codex 5.1 Mini"
+        },
+        "gpt-5.1-codex-mini-high": {
+          "name": "Codex 5.1 Mini High"
+        },
+        "claude-4-sonnet": {
+          "name": "Sonnet 4"
+        },
+        "claude-4-sonnet-thinking": {
+          "name": "Sonnet 4 Thinking"
+        },
+        "gpt-5-mini": {
+          "name": "GPT-5 Mini"
+        },
+        "kimi-k2.5": {
+          "name": "Kimi K2.5"
+        },
+        "grok-4.3": {
+          "name": "Grok 4.3 1M"
+        },
+        "gpt-5.6-terra-high-fast": {
+          "name": "GPT-5.6 Terra High Fast",
+          "limit": {
+            "context": 400000,
+            "output": 128000,
+            "input": 400000
+          }
+        },
+        "gpt-5.6-terra-none": {
+          "name": "GPT-5.6 Terra 1M None",
+          "limit": {
+            "context": 400000,
+            "output": 128000,
+            "input": 400000
+          }
+        },
+        "gpt-5.6-terra-none-fast": {
+          "name": "GPT-5.6 Terra None Fast",
+          "limit": {
+            "context": 400000,
+            "output": 128000,
+            "input": 400000
+          }
+        },
+        "gpt-5.6-terra-low": {
+          "name": "GPT-5.6 Terra 1M Low",
+          "limit": {
+            "context": 400000,
+            "output": 128000,
+            "input": 400000
+          }
+        },
+        "gpt-5.6-terra-low-fast": {
+          "name": "GPT-5.6 Terra Low Fast",
+          "limit": {
+            "context": 400000,
+            "output": 128000,
+            "input": 400000
+          }
+        },
+        "gpt-5.6-terra-medium-fast": {
+          "name": "GPT-5.6 Terra Fast",
+          "limit": {
+            "context": 400000,
+            "output": 128000,
+            "input": 400000
+          }
+        },
+        "gpt-5.6-terra-extra-high-fast": {
+          "name": "GPT-5.6 Terra Extra High Fast",
+          "limit": {
+            "context": 400000,
+            "output": 128000,
+            "input": 400000
+          }
+        },
+        "claude-opus-4-7-low-fast": {
+          "name": "Opus 4.7 1M Low Fast"
+        },
+        "claude-opus-4-7-medium-fast": {
+          "name": "Opus 4.7 1M Medium Fast"
+        },
+        "claude-opus-4-7-high-fast": {
+          "name": "Opus 4.7 1M High Fast"
+        },
+        "claude-opus-4-7-xhigh-fast": {
+          "name": "Opus 4.7 1M Fast"
+        },
+        "claude-opus-4-7-max-fast": {
+          "name": "Opus 4.7 1M Max Fast"
+        },
+        "claude-opus-4-7-thinking-low-fast": {
+          "name": "Opus 4.7 1M Low Thinking Fast"
+        },
+        "claude-opus-4-7-thinking-medium-fast": {
+          "name": "Opus 4.7 1M Medium Thinking Fast"
+        },
+        "claude-opus-4-7-thinking-high-fast": {
+          "name": "Opus 4.7 1M High Thinking Fast"
+        },
+        "claude-opus-4-7-thinking-xhigh-fast": {
+          "name": "Opus 4.7 1M Thinking Fast"
+        },
+        "claude-opus-4-7-thinking-max-fast": {
+          "name": "Opus 4.7 1M Max Thinking Fast"
+        },
+        "composer-2.5.5": {
+          "name": "Composer 2.5"
+        },
+        "composer-2.5.5-fast": {
+          "name": "Composer 2.5 Fast"
+        },
+        "gemini-3.5-flash": {
+          "name": "Gemini 3.5 Flash"
+        },
+        "grok-build-0.1": {
+          "name": "Grok Build 0.1 1M"
+        },
+        "composer-2-fast": {
+          "name": "Composer 2 Fast"
+        },
+        "composer-2": {
+          "name": "Composer 2"
+        }
+      }
+    },
+    "google": {
+      "name": "Google",
+      "models": {
+        "antigravity-gemini-3-pro": {
+          "name": "Gemini 3 Pro (Antigravity)",
+          "limit": {
+            "context": 1048576,
+            "output": 65535
+          },
+          "modalities": {
+            "input": [
+              "text",
+              "image",
+              "pdf"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "variants": {
+            "low": {
+              "thinkingLevel": "low"
+            },
+            "high": {
+              "thinkingLevel": "high"
+            }
+          }
+        },
+        "antigravity-gemini-3-flash": {
+          "name": "Gemini 3 Flash (Antigravity)",
+          "limit": {
+            "context": 1048576,
+            "output": 65536
+          },
+          "modalities": {
+            "input": [
+              "text",
+              "image",
+              "pdf"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "variants": {
+            "minimal": {
+              "thinkingLevel": "minimal"
+            },
+            "low": {
+              "thinkingLevel": "low"
+            },
+            "medium": {
+              "thinkingLevel": "medium"
+            },
+            "high": {
+              "thinkingLevel": "high"
+            }
+          }
+        },
+        "antigravity-claude-sonnet-4-5": {
+          "name": "Claude Sonnet 4.5 (Antigravity)",
+          "limit": {
+            "context": 200000,
+            "output": 64000
+          },
+          "modalities": {
+            "input": [
+              "text",
+              "image",
+              "pdf"
+            ],
+            "output": [
+              "text"
+            ]
+          }
+        },
+        "antigravity-claude-sonnet-4-5-thinking": {
+          "name": "Claude Sonnet 4.5 Thinking (Antigravity)",
+          "limit": {
+            "context": 200000,
+            "output": 64000
+          },
+          "modalities": {
+            "input": [
+              "text",
+              "image",
+              "pdf"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "variants": {
+            "low": {
+              "thinkingConfig": {
+                "thinkingBudget": 8192
+              }
+            },
+            "max": {
+              "thinkingConfig": {
+                "thinkingBudget": 32768
+              }
+            }
+          }
+        },
+        "antigravity-claude-opus-4-5-thinking": {
+          "name": "Claude Opus 4.5 Thinking (Antigravity)",
+          "limit": {
+            "context": 200000,
+            "output": 64000
+          },
+          "modalities": {
+            "input": [
+              "text",
+              "image",
+              "pdf"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "variants": {
+            "low": {
+              "thinkingConfig": {
+                "thinkingBudget": 8192
+              }
+            },
+            "max": {
+              "thinkingConfig": {
+                "thinkingBudget": 32768
+              }
+            }
+          }
+        },
+        "antigravity-claude-opus-4-6-thinking": {
+          "name": "Claude Opus 4.6 Thinking (Antigravity)",
+          "limit": {
+            "context": 200000,
+            "output": 64000
+          },
+          "modalities": {
+            "input": [
+              "text",
+              "image",
+              "pdf"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "variants": {
+            "low": {
+              "thinkingConfig": {
+                "thinkingBudget": 8192
+              }
+            },
+            "max": {
+              "thinkingConfig": {
+                "thinkingBudget": 32768
+              }
+            }
+          }
+        }
+      }
+    },
+    "openai": {
+      "models": {
+        "gpt-5.6-terra": {
+          "name": "GPT-5.6 Terra",
+          "limit": {
+            "context": 400000,
+            "output": 128000,
+            "input": 400000
+          }
+        },
+        "gpt-5.6-terra-fast": {
+          "name": "GPT-5.6 Terra Fast",
+          "limit": {
+            "context": 400000,
+            "output": 128000,
+            "input": 400000
+          }
+        },
+        "gpt-5.6-terra-pro": {
+          "name": "GPT-5.6 Terra Pro",
+          "limit": {
+            "context": 400000,
+            "output": 128000,
+            "input": 400000
+          }
+        }
+      }
+    }
+  },
+  "compaction": {
+    "auto": false
+  },
+  "formatter": false,
+  "lsp": {
+    "pyright": {
+      "command": [
+        "basedpyright"
+      ]
+    }
+  }
+}

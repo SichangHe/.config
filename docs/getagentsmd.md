@@ -1,0 +1,26 @@
+getagentsmd
+
+- source
+  - root: notes `automation_software/AGENTS.md`
+  - one page: notes `automation_software/agent_instructions/NAME.md`
+  - combination of pages: notes `automation_software/agent_instructions/NAME`
+- commands
+  - no arguments prints the root
+  - `NAME.md` prints only that page
+  - `NAME` prints a combination: each of its lines `$ getagentsmd PAGE.md` is followed by that page
+    - without a combination `NAME`, prints page `NAME.md`
+  - `get NAME`: old form of `NAME`
+- launcher use
+  - fresh prompted launches prepend the exact root command and its stdout
+  - retrieval failure stops launch before task, TODO, session, or pane mutation
+- retrieval
+  - try GitHub first, w/ a few short retries: it often answers 503 several times in a row
+  - cache each fetched file separately in `~/.cache/getagentsmd`, private
+    - not `/tmp`: a reboot empties it, and w/o a cached copy an unreachable GitHub stops agents from starting
+    - written only when changed
+  - after a remote failure, use the cached copy of just that file and print the error first
+  - pages of a combination are fetched at once: launchers wait 30 s at most
+- assumptions
+  - instruction names use lowercase letters, digits, or `_`
+  - the root and named documents supply the reference tree
+  - the executable does not infer a language or follow child choices

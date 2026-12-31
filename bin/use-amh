@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for old commands for a while and only says to use `amh` instead.
+echo "$(basename "$0") is gone; use amh instead. Start at: amh --help" >&2
+exit 1

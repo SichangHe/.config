@@ -1,0 +1,16 @@
+ln -s ~/.config/Code ~/.vscode
+ln -s ~/.config/Code ~/.vscode-oss
+ln -s ~/.config/Code ~/.vscode-insider
+ln -s ~/.config/clang-format.yml ~/.clang-format
+ln -s ~/.config/.vale.ini ~/.vale.ini
+ln -s ~/.config/.latexmkrc ~/.latexmkrc
+
+# macOS
+ln -s ~/.config/Code ~/Library/Application\ Support/VSCodium
+ln -s ~/.config/Code ~/Library/Application\ Support/Code
+ln -s ~/.config/Code ~/Library/Application\ Support/Code\ -\ Insiders
+ln -s ~/.config/Rime ~/Library/Rime
+ln -s ~/.config/Xcode ~/Library/Developer/Xcode
+
+# linux
+ln -s ~/.config/Code ~/.local/share/code-server

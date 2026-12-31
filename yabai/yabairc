@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+
+# the scripting-addition must be loaded manually if
+# you are running yabai on macOS Big Sur. Uncomment
+# the following line to have the injection performed
+# when the config is executed during startup.
+#
+# for this to work you must configure sudo such that
+# it will be able to run the command without password
+#
+# see this wiki page for information:
+#  - https://github.com/koekeishiya/yabai/wiki/Installing-yabai-(latest-release)
+#
+
+yabai -m signal --add event=dock_did_restart action="sudo yabai --load-sa"
+sudo yabai --load-sa
+
+# global settings
+## mouse and focus
+yabai -m config mouse_follows_focus on
+yabai -m config focus_follows_mouse off
+
+## window placement
+yabai -m config window_placement second_child
+yabai -m config window_shadow off
+
+## opacity
+yabai -m config window_opacity off
+yabai -m config window_opacity_duration 0.0
+yabai -m config active_window_opacity 1.0
+yabai -m config normal_window_opacity 0.90
+
+## split policy
+yabai -m config split_ratio 0.50
+yabai -m config auto_balance off
+
+## mouse
+#yabai -m config mouse_modifier               ctrl
+yabai -m config mouse_action1 move
+yabai -m config mouse_action2 resize
+yabai -m config mouse_drop_action swap
+
+# general space settings
+yabai -m config layout float
+yabai -m config top_padding 0
+yabai -m config bottom_padding 0
+yabai -m config left_padding 0
+yabai -m config right_padding 0
+yabai -m config window_gap 0
+
+# never auto-focus these apps when switching spaces or cycling windows
+yabai -m config focus_exclude_apps '^(zoom\.us|VoiceInk|Pindrop)$'
+
+# app-specific
+yabai -m rule --add label="Simulator" app="^Simulator$" sticky=on sub-layer=above manage=off
+yabai -m rule --add label="qemu-system-aarch64" app="^qemu-system-aarch64$" sub-layer=above manage=off
+
+echo "yabai configuration loaded.."
+
+options=(
+    hidpi=off
+    style=square
+    width=2.0
+    active_color=0xfff5050d
+    inactive_color=0xff0752ba
+)
+
+borders "${options[@]}"
+
+echo "borders configuration loaded.."

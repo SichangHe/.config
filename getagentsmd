@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPException
+from os import environ, fsync, getuid, unlink
+from pathlib import Path
+from re import fullmatch
+from stat import S_IMODE, S_ISDIR, S_ISREG
+from tempfile import NamedTemporaryFile
+from time import monotonic, sleep
+from typing import NamedTuple
+from urllib.error import HTTPError, URLError
+from urllib.request import urlopen
+
+
+class RequestException(Exception):
+    pass
+
+
+class PageMissing(RequestException):
+    pass
+
+
+class Response(NamedTuple):
+    status_code: int
+    text: str
+
+
+def get(url: str, timeout: int) -> Response:
+    try:
+        with urlopen(url, timeout=timeout) as response:
+            return Response(
+                response.status,
+                response.read().decode(
+                    response.headers.get_content_charset() or "utf-8"
+                ),
+            )
+    except HTTPError as exc:
+        try:
+            text = exc.read().decode(exc.headers.get_content_charset() or "utf-8")
+        except (HTTPException, OSError, TimeoutError, UnicodeError) as read_exc:
+            raise RequestException(str(read_exc)) from read_exc
+        return Response(exc.code, text)
+    except (HTTPException, OSError, TimeoutError, UnicodeError, URLError) as exc:
+        raise RequestException(str(exc)) from exc
+
+
+AGENTS_MD_URL = "https://raw.githubusercontent.com/SichangHe/sichanghe.github.io/refs/heads/main/src/notes/automation_software/AGENTS.md"
+INSTRUCTIONS_URL = "https://raw.githubusercontent.com/SichangHe/sichanghe.github.io/refs/heads/main/src/notes/automation_software/agent_instructions"
+ENV_FILE = Path(__file__).resolve().parent / ".env"
+# A combination takes two rounds of fetching, and `amh` waits 30 s for both.
+FETCH_TIMEOUT_S = 5
+RETRY_WAITS_S = (0.3, 1, 2)
+RETRY_WITHIN_S = 4
+LOCAL_FILE = Path.home() / ".config" / "getagentsmd_local.md"
+# Not in `/tmp`, which a reboot empties: without a cached copy, an unreachable GitHub stops agents from starting.
+CACHE_DIR = Path.home() / ".cache" / "getagentsmd"
+# `getagentsmd NAME.md` prints that one file. `getagentsmd NAME` prints the file `NAME`, which combines several files:
+# each of its lines that is such a command is followed by what the command prints.
+# Each command shows as in a terminal, after a `$`, so that agents see how to get that file alone.
+INCLUDE = r"\$ getagentsmd (?:get )?([a-z0-9][a-z0-9_]*)(?:\.md)?"
+FALLBACK_NOTICE = (
+    "Failed to reach remote agent instructions; using cached content.\n"
+    "Agent instruction: report that `~/.config/getagentsmd` failed to reach the remote and used cached content."
+)
+
+
+def load_env_var(name: str, env_file: Path = ENV_FILE) -> str | None:
+    if name in environ:
+        return environ[name]
+
+    try:
+        lines = env_file.read_text().splitlines()
+    except (FileNotFoundError, OSError, UnicodeDecodeError):
+        return None
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+
+        key, value = stripped.split("=", 1)
+        if key.strip() != name:
+            continue
+
+        return value.strip().strip('"').strip("'")
+
+    return None
+
+
+def rendered_agents_md(remote_text: str) -> str:
+    output = f"{remote_text}\n"
+    work_dir = load_env_var("AGENTS_WORK_DIR")
+    if work_dir:
+        output = f"{output}The top-level working directory of all agents is {work_dir}\n"
+    notes_dir = load_env_var("NOTES_DIR")
+    if notes_dir:
+        output = f"{output}The human's notes are at {notes_dir}, for you reference\n"
+    try:
+        local = LOCAL_FILE.read_text()
+    except (FileNotFoundError, OSError, UnicodeDecodeError):
+        local = ""
+    if local:
+        output = f"{output}\n# This machine only ({LOCAL_FILE})\n\n{local}"
+    return output
+
+
+def fetch(url: str) -> str:
+    """Retries briefly: GitHub sometimes answers HTTP 503 several times in a row."""
+    started = monotonic()
+    for wait_s in (*RETRY_WAITS_S, None):
+        last = wait_s is None or monotonic() - started > RETRY_WITHIN_S
+        try:
+            response = get(url, timeout=FETCH_TIMEOUT_S)
+            if last or response.status_code < 500:
+                break
+        except RequestException:
+            if last:
+                raise
+        sleep(wait_s)
+    if response.status_code == 404:
+        raise PageMissing(f"HTTP 404 for {url}")
+    if response.status_code != 200:
+        raise RequestException(f"HTTP {response.status_code} for {url}")
+    return response.text
+
+
+def fetch_or_cached(url: str, errors: list[str]) -> str:
+    """The file at `url`. If it cannot be fetched, its cached copy, and the reason is added to `errors`."""
+    cache_file = CACHE_DIR / url.rsplit("/", 1)[1]
+    cached = read_cache(cache_file)
+    try:
+        text = fetch(url)
+    except RequestException as exc:
+        if cached is None:
+            raise
+        errors.append(str(exc))
+        return cached
+    if text != cached:
+        try:
+            write_cache(text, cache_file)
+        except OSError:
+            pass
+    return text
+
+
+def combination_or_page(name: str, errors: list[str]) -> str:
+    try:
+        return fetch_or_cached(f"{INSTRUCTIONS_URL}/{name}", errors)
+    except RequestException as exc:
+        # Other files still name a single page without `.md`.
+        page = fetch_or_cached(f"{INSTRUCTIONS_URL}/{name}.md", errors)
+        if not isinstance(exc, PageMissing):
+            errors.append(str(exc))
+        return page
+
+
+def with_included_pages(text: str, errors: list[str]) -> str:
+    """Included pages are printed as they are: their own `$ getagentsmd` lines are not followed."""
+    lines = text.splitlines()
+    names = [match[1] for line in lines if (match := fullmatch(INCLUDE, line))]
+    if not names:
+        return text
+    # At once, so that an unreachable GitHub costs the time limit of one page, not of each.
+    with ThreadPoolExecutor(len(names)) as pool:
+        pages = pool.map(
+            lambda name: fetch_or_cached(f"{INSTRUCTIONS_URL}/{name}.md", errors), names
+        )
+        output: list[str] = []
+        for line in lines:
+            output.append(line)
+            if fullmatch(INCLUDE, line):
+                output += ["", next(pages).strip("\n")]
+    return "\n".join(output) + "\n"
+
+
+def write_cache(text: str, cache_file: Path) -> None:
+    try:
+        CACHE_DIR.mkdir(mode=0o700, parents=True)
+    except FileExistsError:
+        pass
+    if not cache_dir_is_private():
+        return
+    with NamedTemporaryFile("w", encoding="utf-8", dir=CACHE_DIR, delete=False) as tmp:
+        tmp_path = Path(tmp.name)
+        _ = tmp.write(text)
+        tmp.flush()
+        fsync(tmp.fileno())
+    try:
+        tmp_path.chmod(0o600)
+        _ = tmp_path.replace(cache_file)
+    except OSError:
+        try:
+            unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+def cache_dir_is_private() -> bool:
+    try:
+        cache_dir_stat = CACHE_DIR.lstat()
+        return (
+            S_ISDIR(cache_dir_stat.st_mode)
+            and cache_dir_stat.st_uid == getuid()
+            and not (S_IMODE(cache_dir_stat.st_mode) & 0o077)
+        )
+    except OSError:
+        return False
+
+
+def read_cache(cache_file: Path) -> str | None:
+    try:
+        if not cache_dir_is_private():
+            return None
+        cache_file_stat = cache_file.lstat()
+        if not S_ISREG(cache_file_stat.st_mode) or cache_file_stat.st_uid != getuid():
+            return None
+        if S_IMODE(cache_file_stat.st_mode) & 0o077:
+            return None
+        return cache_file.read_text(encoding="utf-8")
+    except (FileNotFoundError, OSError, UnicodeDecodeError):
+        return None
+
+
+def print_instructions(argument: str | None) -> bool:
+    """Print the root (`None`), the page `NAME.md`, or the combination `NAME`."""
+    errors: list[str] = []
+    try:
+        if argument is not None and argument.endswith(".md"):
+            output = fetch_or_cached(f"{INSTRUCTIONS_URL}/{argument}", errors)
+        else:
+            page = (
+                fetch_or_cached(AGENTS_MD_URL, errors)
+                if argument is None
+                else combination_or_page(argument, errors)
+            )
+            output = with_included_pages(page, errors)
+            if argument is None or output != page:
+                output = rendered_agents_md(output)
+    except RequestException as exc:
+        print(f"Failed to fetch agent instructions. Report to the user: {exc}")
+        return False
+    if errors:
+        print("\n".join([FALLBACK_NOTICE, *(f"Error: {error}" for error in errors)]))
+    print(output, end="")
+    return True
+
+
+# Names are in snake case.
+def instruction_name(value: str) -> str | None:
+    return value if fullmatch(r"[a-z0-9][a-z0-9_]*", value) else None
+
+
+def main(args: list[str] | None = None) -> int:
+    args = sys.argv[1:] if args is None else args
+    if not args:
+        return 0 if print_instructions(None) else 1
+    # Agents run `getagentsmd` first, then the commands named in its output for the pages they need.
+    # `getagentsmd get NAME` is the old form; other files still use it.
+    if len(args) == 2 and args[0] == "get":
+        args = args[1:]
+    if len(args) == 1 and instruction_name(args[0].removesuffix(".md")) not in (
+        None,
+        "get",
+    ):
+        return 0 if print_instructions(args[0]) else 1
+    print(
+        "Usage: getagentsmd [NAME | NAME.md]\n"
+        "This program takes very little CPU, memory and I/O: usually under 1 s, 25 MB, 1 small download per page.",
+        file=sys.stderr,
+    )
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

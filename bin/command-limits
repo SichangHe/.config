@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+# (authored by agents unless marked 🧑) See docs/command_limits.md.
+"""Limit the time and the output of agents' shell commands.
+
+command-limits hook         hook of Claude Code (PostToolUse) and Codex (PreToolUse): event on stdin
+command-limits run COMMAND  run COMMAND with bash under the limits (what the Codex hook turns a command into)
+
+This program itself takes very little: about 0.03 s of CPU per command (0.06 s when it masks secrets)
+and 14 MB of memory, for `run` as long as COMMAND runs (2 processes). Output that was cut stays on disk for 3 days;
+`run` stops a command that prints more than 500 MB.
+"""
+
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shlex
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+HEAD, TAIL = 8000, 1000
+LIMIT_S = 120
+MAX_FILE = 500_000_000
+KEEP_S = 3 * 86400
+UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+# `timeout -k 5 10m`, `timeout --signal=KILL 90`, `timeout_tee_head 30s`
+ASKED = re.compile(r"\bg?timeout(?:_tee_head)?\s+(?:(?:-[ks]\s+\S+|-\S+)\s+)*(\d+(?:\.\d+)?)([smhd]?)(?=\s|$)")
+
+
+def whole_output(command):
+    """Instruction pages must reach the agent whole."""
+    return re.search(r"\bgetagentsmd\b", command) is not None
+
+
+def limit_s(command):
+    """The usual limit, longer by each time limit that the command itself asks for."""
+    return LIMIT_S + sum(float(n) * UNITS[unit] for n, unit in ASKED.findall(command))
+
+
+def new_file():
+    folder = os.path.join(tempfile.gettempdir(), f"command-output-{os.getuid()}")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    if os.stat(folder).st_uid != os.getuid():
+        raise PermissionError(folder)
+    for entry in os.scandir(folder):
+        try:
+            if time.time() - entry.stat().st_mtime > KEEP_S:
+                os.unlink(entry.path)
+        except OSError:
+            pass
+    return tempfile.mkstemp(dir=folder, suffix=".txt")
+
+
+def omitted(n, path):
+    return f"\n[... {n} characters omitted; whole output: {path} ...]\n"
+
+
+def cut(text):
+    if len(text) <= HEAD + TAIL:
+        return text
+    fd, path = new_file()
+    with open(fd, "w", encoding="utf-8", errors="replace") as file:
+        file.write(text)
+    return text[:HEAD] + omitted(len(text) - HEAD - TAIL, path) + text[-TAIL:]
+
+
+def hook(event):
+    tool_input = event.get("tool_input") or {}
+    command = tool_input.get("command")
+    if event.get("tool_name") != "Bash" or not isinstance(command, str):
+        return None
+    kind = event.get("hook_event_name")
+    if kind == "PreToolUse":
+        me = os.path.abspath(__file__)
+        # Codex itself carries out `apply_patch` when it sees it in a command.
+        if command.startswith(me) or re.search(r"(?:^|[\n;&|(])\s*apply_?patch\b", command):
+            return None
+        new = {**tool_input, "command": f"{shlex.quote(me)} run {shlex.quote(command)}"}
+        return {"hookEventName": kind, "permissionDecision": "allow", "updatedInput": new}
+    if kind == "PostToolUse" and not whole_output(command):
+        response = event.get("tool_response")
+        # Claude Code itself saves output over 30,000 characters and shows a preview.
+        if not isinstance(response, dict) or response.get("isImage") or response.get("persistedOutputPath"):
+            return None
+        texts = {k: v for k, v in response.items() if k in ("stdout", "stderr") and isinstance(v, str)}
+        if any(len(text) > HEAD + TAIL for text in texts.values()):
+            # Our answer can replace that of `secret hook`, so it must be masked too.
+            pattern, markers, _, warning = stored_secrets()
+            new = {k: cut(masked(v, pattern, markers)) for k, v in texts.items()}
+            if warning:
+                new["stdout"] = warning + new.get("stdout", "")
+            return {"hookEventName": kind, "updatedToolOutput": {**response, **new}}
+    return None
+
+
+def processes():
+    """PID: (parent, start time) of all that run; the start time tells a reused PID from the old one."""
+    listing = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,stat=,lstart="], capture_output=True, text=True).stdout
+    rows = (line.split(None, 3) for line in listing.splitlines())
+    return {int(pid): (int(parent), start) for pid, parent, state, start in rows if state[0] != "Z"}
+
+
+def descendants(*roots):
+    """PID: start time of ROOTS and all below them."""
+    table, children = processes(), {}
+    for pid, (parent, _) in table.items():
+        children.setdefault(parent, []).append(pid)
+    found = list(dict.fromkeys(roots))
+    for pid in found:
+        found += [child for child in children.get(pid, []) if child not in found]
+    return {pid: table[pid][1] for pid in found if pid in table}
+
+
+def signal_all(pids, what):
+    for pid in pids:
+        try:
+            os.kill(pid, what)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def stop(child):
+    # Not a process group of its own: then the harness could no longer end the command by ending ours.
+    pids = descendants(child.pid)
+    signal_all(pids, signal.SIGTERM)
+    end = time.monotonic() + 5
+    while pids and time.monotonic() < end:
+        time.sleep(0.1)
+        child.poll()
+        table = processes()
+        pids = {pid: start for pid, start in pids.items() if pid in table and table[pid][1] == start}
+    signal_all(pids, signal.SIGKILL)
+    child.wait()
+
+
+def in_session(pid, session):
+    try:
+        return os.getsid(pid) == session
+    except OSError:
+        return False
+
+
+def of_run(mark, session):
+    """PIDs in SESSION that carry MARK in their environment; what gave itself a session of its own is a daemon and not ours to end."""
+    if os.path.isdir("/proc/self"):
+        pids = []
+        for name in filter(str.isdigit, os.listdir("/proc")):
+            if not in_session(int(name), session):
+                continue  # looked at first: the environment of others is none of our business
+            try:
+                with open(f"/proc/{name}/environ", "rb") as file:
+                    if mark.encode() in file.read().split(b"\0"):
+                        pids.append(int(name))
+            except OSError:
+                pass  # ended, or another user's
+    else:
+        listing = subprocess.run(["ps", "-A", "-E", "-ww", "-o", "pid=,command="], capture_output=True, text=True, errors="replace").stdout
+        marked = (int(line.split(None, 1)[0]) for line in listing.splitlines() if mark in line.split())
+        pids = [pid for pid in marked if in_session(pid, session)]
+    return pids
+
+
+def end_run(mark, session):
+    """End what is left of the run. What it started is looked for too, and remembered once its parent is gone:
+
+    macOS hides the environment of Apple's own programs, such as /bin/bash, and a program can clear its own.
+    """
+    known, begun = {}, time.monotonic()
+    while time.monotonic() < begun + 5:
+        marked = of_run(mark, session)
+        below = descendants(*marked, *known)
+        known = {pid: start for pid, start in below.items() if known.get(pid, start) == start and in_session(pid, session)}
+        if not known:
+            return
+        signal_all(known, signal.SIGTERM if time.monotonic() < begun + 2 else signal.SIGKILL)
+        time.sleep(0.2)
+
+
+def guard():
+    """Start a process that ends the command if we are ended, even by SIGKILL. Returns the pipe that tells it that all went well.
+
+    `timeout` moves itself and its command into a process group of their own, so a signal to ours does not reach them.
+    """
+    mark = f"COMMAND_LIMITS_RUN={os.getpid()}-{time.time_ns()}"
+    session = os.getsid(0)
+    ours, theirs = os.pipe()
+    first = os.fork()
+    if first:
+        os.close(ours)
+        os.waitpid(first, 0)
+        name, value = mark.split("=")
+        os.environ[name] = value  # the command inherits it
+        return theirs
+    try:
+        os.setsid()  # out of reach of what ends our process group or our children
+        if os.fork() == 0:
+            null = os.open(os.devnull, os.O_RDWR)
+            for fd in range(3):
+                os.dup2(null, fd)
+            os.dup2(ours, 3)
+            os.closerange(4, 1024)  # no pipe of the harness stays open because of us
+            if os.read(3, 1) == b"":  # closed without a word: we were ended
+                end_run(mark, session)
+    finally:
+        os._exit(0)
+
+
+def stopped_note(limit):
+    return (
+        f"[stopped after {limit:g} s. If it needs longer, start it with `timeout DURATION`, "
+        "e.g. `timeout 20m bash -c '...'`]"
+    )
+
+
+def run_unsaved(bash, limit):
+    """Where no file can be written, as in a read-only sandbox: the time limit alone."""
+    child = subprocess.Popen(bash)
+    try:
+        return status(child.wait(limit))
+    except subprocess.TimeoutExpired:
+        stop(child)
+        print(f"\n{stopped_note(limit)}")
+        return 124
+
+
+def status(code):
+    return code if code >= 0 else 128 - code
+
+
+def stored_secrets():
+    """(pattern, marker of each form, longest form - 1, warning) for the values in the store of `secret`; without a store, no pattern."""
+    program = os.path.expanduser("~/.local/bin/secret")
+    if not os.path.exists(program):
+        lost = os.path.exists(os.path.expanduser("~/.local/state/secret_store/secrets.json"))
+        return None, {}, 0, f"[secrets in this output are NOT masked: {program} is missing; see docs/secret.md]\n" if lost else ""
+    try:
+        sys.dont_write_bytecode = True
+        loader = importlib.machinery.SourceFileLoader("secret_store", program)
+        store = importlib.util.module_from_spec(importlib.util.spec_from_loader("secret_store", loader))
+        loader.exec_module(store)
+        store.TIMEOUT_S = 2
+        markers = {
+            form.encode(): f"[secret {name}]".encode() for name, value in store.load().items() for form in store.forms(value)
+        }
+    except (Exception, SystemExit) as error:  # the text of an error could quote a value
+        return None, {}, 0, f"[secrets in this output are NOT masked: {type(error).__name__}; see docs/secret.md]\n"
+    if not markers:
+        return None, {}, 0, ""
+    longest_first = sorted(markers, key=len, reverse=True)
+    return re.compile(b"|".join(map(re.escape, longest_first))), markers, len(longest_first[0]) - 1, ""
+
+
+def masked(text, pattern, markers):
+    if not pattern:
+        return text
+    data = text.encode(errors="surrogatepass")
+    return pattern.sub(lambda found: markers[found[0]], data).decode(errors="surrogatepass")
+
+
+def run(command):
+    bash = ["bash", "-c", command]
+    if sys.stdout.isatty():
+        os.execvp("bash", bash)  # an interactive session
+    guarded = guard()
+    try:
+        fd, path = new_file()
+    except OSError:
+        code = run_unsaved(bash, limit_s(command))
+    else:
+        code = run_saved(command, bash, fd, path)
+    os.write(guarded, b".")
+    return code
+
+
+def run_saved(command, bash, fd, path):
+    out = sys.stdout.buffer
+    whole, limit = whole_output(command), limit_s(command)
+    child = subprocess.Popen(bash, stdout=fd, stderr=fd)
+    os.close(fd)
+    end = time.monotonic() + limit
+    note, shown, pause, secrets = "", 0, 0.005, None
+    with open(path, "rb") as file:
+
+        def show(upto, ended=False):
+            """Pass on the output up to byte UPTO, masked. Until it ENDED, hold back what could be the start of a secret."""
+            nonlocal shown, secrets
+            size = os.path.getsize(path)
+            if size <= shown:
+                return
+            if secrets is None:
+                secrets = stored_secrets()
+                out.write(secrets[3].encode())
+            pattern, markers, overlap, _ = secrets
+            if not ended:
+                upto = min(upto, size - overlap)
+            if upto <= shown:
+                return
+            file.seek(shown)
+            data, start = file.read(upto + overlap - shown), shown
+            for found in pattern.finditer(data) if pattern else ():
+                if start + found.start() >= upto:
+                    break
+                out.write(data[shown - start : found.start()] + markers[found[0]])
+                shown = start + found.end()
+            if shown < upto:
+                out.write(data[shown - start : upto - start])
+                shown = upto
+            out.flush()
+
+        def skip_to(place):
+            """Go on at byte PLACE, or after the secret that it lies in."""
+            nonlocal shown
+            pattern, _, overlap, _ = secrets
+            shown, before = max(shown, place), max(0, place - overlap)
+            file.seek(before)
+            for found in pattern.finditer(file.read(2 * overlap)) if pattern else ():
+                if before + found.start() < place < before + found.end():
+                    shown = max(shown, before + found.end())
+
+        while child.poll() is None:
+            size = os.path.getsize(path)
+            show(size if whole else min(size, HEAD))
+            if time.monotonic() > end:
+                note = stopped_note(limit)
+            elif size > MAX_FILE:
+                note = f"[stopped: it printed more than {MAX_FILE} bytes]"
+            if note:
+                stop(child)
+                break
+            try:
+                child.wait(pause)
+            except subprocess.TimeoutExpired:
+                pause = min(pause * 1.5, 0.2)
+        size = os.path.getsize(path)
+        cut_short = not whole and size > HEAD + TAIL
+        show(HEAD if cut_short else size, ended=True)
+        if cut_short:
+            out.write(omitted(size - HEAD - TAIL, path).encode())
+            skip_to(size - TAIL)
+            show(size, ended=True)
+    if not cut_short:
+        os.unlink(path)
+    if note:
+        out.write(f"\n{note}\n".encode())
+    out.flush()
+    return 124 if note else status(child.returncode)
+
+
+def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "run":
+        sys.exit(run(sys.argv[2]))
+    if sys.argv[1:] in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return
+    if sys.argv[1:] != ["hook"]:
+        sys.exit(__doc__)
+    try:
+        answer = hook(json.load(sys.stdin))
+    except Exception as error:  # a fault here must never disturb the agent
+        print(f"command-limits: {error}", file=sys.stderr)
+        return
+    if answer:
+        print(json.dumps({"hookSpecificOutput": answer}))
+
+
+if __name__ == "__main__":
+    main()
