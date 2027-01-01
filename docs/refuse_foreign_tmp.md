@@ -11,6 +11,7 @@
   - `PreToolUse`, matcher `Bash`: `~/.config/bin/refuse-foreign-tmp`
   - `SessionStart`, matcher `compact`: an `echo` that tells the agent to rerun its `getagentsmd` commands
 - only files of other users are refused, not every fixed name: agents use those often, and mostly without harm
+- on a Mac also under `/private`, where these folders really are
 - root's files are let through
 - to use another user's file on purpose: `FOREIGN_TMP_OK=1` in the command
 - not caught

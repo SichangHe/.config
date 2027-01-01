@@ -8,7 +8,7 @@ import re
 import sys
 
 ALLOW = "FOREIGN_TMP_OK=1"
-SHARED = re.compile(r"(?<![\w/.~$}-])(/(?:var/)?tmp|/dev/shm)/([^\s/'\"`;|&<>(){}$*?\\]+)")
+SHARED = re.compile(r"(?<![\w/.~$}-])((?:/private)?/(?:var/)?tmp|/dev/shm)/([^\s/'\"`;|&<>(){}$*?\\]+)")
 
 
 def foreign(command):
